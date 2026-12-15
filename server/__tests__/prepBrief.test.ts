@@ -36,7 +36,7 @@ describe('1-Click Deep Prep Brief Engine & Credit Guards', () => {
         .set('Origin', TEST_ORIGIN)
         .send({
           profileUrl: 'github.com/maya-chen',
-          opportunityTypes: ['grant', 'hackathon', 'fellowship', 'accelerator', 'bounty'],
+          opportunityTypes: ['grant', 'startup_credits', 'hackathon', 'fellowship', 'bounty'],
           builderStage: 'solo_indie',
           region: 'Global / Remote',
           wait: true,

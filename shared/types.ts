@@ -2,9 +2,9 @@ import { z } from 'zod';
 
 export const OPPORTUNITY_CATEGORIES = [
   'grant',
+  'startup_credits',
   'hackathon',
   'fellowship',
-  'accelerator',
   'bounty',
 ] as const;
 
@@ -43,10 +43,10 @@ export const MAX_MONITORS = 6;
 export const CONTEXT_BILLING_URL = 'https://www.context.dev/settings/billing';
 
 export const SCAN_STEP_LABELS: Record<1 | 2 | 3 | 4, string> = {
-  1: 'Reading your public profile',
-  2: 'Searching live open calls',
-  3: 'Verifying deadlines & filtering expired listings',
-  4: 'Ranking top matches & activating daily monitors',
+  1: 'Reading your public profile and projects...',
+  2: 'Scanning live grants, credits, and hackathons...',
+  3: 'Verifying open deadlines and eligibility...',
+  4: 'Setting up your daily Context.dev monitors...',
 };
 
 export interface UsageDTO {

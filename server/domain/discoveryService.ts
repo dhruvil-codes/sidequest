@@ -98,8 +98,12 @@ function inferCategory(raw: string | undefined, text: string): OpportunityCatego
   const lower = text.toLowerCase();
   if (lower.includes('hackathon') || lower.includes('sprint')) return 'hackathon';
   if (lower.includes('fellowship') || lower.includes('fellow')) return 'fellowship';
-  if (lower.includes('accelerator') || lower.includes('cohort') || lower.includes('launchpad')) {
-    return 'accelerator';
+  if (
+    lower.includes('credit') ||
+    lower.includes('launchpad') ||
+    lower.includes('startup program')
+  ) {
+    return 'startup_credits';
   }
   if (lower.includes('bounty') || lower.includes('bounties')) return 'bounty';
   return 'grant';
