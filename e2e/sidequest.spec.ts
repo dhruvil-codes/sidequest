@@ -36,18 +36,10 @@ async function assertNoHorizontalOverflow(page: Page, routeLabel: string): Promi
   ).toBeLessThanOrEqual(metrics.innerWidth);
 }
 
-async function captureIfEnabled(
-  page: Page,
-  filename: string,
-  options?: { fullPage?: boolean }
-): Promise<void> {
-  if (!CAPTURE_DIR) return;
+function ensureCaptureDir(): string | null {
+  if (!CAPTURE_DIR) return null;
   fs.mkdirSync(CAPTURE_DIR, { recursive: true });
-  await waitForStableLayout(page, 400);
-  await page.screenshot({
-    path: path.join(CAPTURE_DIR, filename),
-    fullPage: options?.fullPage ?? false,
-  });
+  return CAPTURE_DIR;
 }
 
 function parseCreditsFromPill(text: string): number {
@@ -58,22 +50,17 @@ function parseCreditsFromPill(text: string): number {
   return Number(match[1]);
 }
 
-test.describe('Sidequest Conversational Workspace Full E2E Verification', () => {
-  test('Hero branding & multi-URL -> OAuth -> SSE scan -> SVG Graph -> In-thread Deep Prep & mobile wrap -> Chat filter & URL add -> Drawers & legacy redirects', async ({
+test.describe('Sidequest Full E2E Verification (Restored Hero + Multi-Section Landing + Conversational Workspace)', () => {
+  test('Hero, Devin 01/02/03 flow, 6-card Animated-SVG Bento, Credits -> OAuth -> SSE scan -> SVG Graph -> In-thread Deep Prep -> Chat filter & URL add -> Drawers & legacy redirects', async ({
     page,
   }) => {
     const consoleErrors: string[] = [];
     const pageErrors: string[] = [];
     const unexpectedHttpErrors: string[] = [];
-    let allowExpectedInvalidUrl400 = false;
 
     page.on('console', (msg) => {
       if (msg.type() === 'error') {
-        const txt = msg.text();
-        if (allowExpectedInvalidUrl400 && txt.includes('400')) {
-          return;
-        }
-        consoleErrors.push(txt);
+        consoleErrors.push(msg.text());
       }
     });
 
@@ -83,13 +70,6 @@ test.describe('Sidequest Conversational Workspace Full E2E Verification', () => 
 
     page.on('response', (res) => {
       if (res.status() >= 400) {
-        if (
-          allowExpectedInvalidUrl400 &&
-          res.status() === 400 &&
-          res.url().includes('/auth/context/prepare')
-        ) {
-          return;
-        }
         unexpectedHttpErrors.push(`${res.status()} ${res.request().method()} ${res.url()}`);
       }
     });
@@ -97,106 +77,235 @@ test.describe('Sidequest Conversational Workspace Full E2E Verification', () => 
     await page.setViewportSize(DESKTOP_VIEWPORT);
 
     // =========================================================================
-    // 1. HERO (/): Chevron brand, Geist font, Context.dev blue CTAs, responsive
+    // 1. LANDING PAGE (/): Confirmed Hero, Brand, Fonts, Blue CTAs & Sections
     // =========================================================================
     await page.goto('/', { waitUntil: 'networkidle' });
-    await waitForStableLayout(page, 300);
+    await waitForStableLayout(page, 400);
 
-    const heroAudit = await page.evaluate(async () => {
+    await expect(
+      page.getByText('Free forever using your own Context.dev credits.')
+    ).toBeVisible();
+    await expect(
+      page.getByRole('heading', {
+        level: 1,
+        name: /Grants, credits, and hackathons\s+matched to what you build/i,
+      })
+    ).toBeVisible();
+
+    const landingAudit = await page.evaluate(async () => {
       await document.fonts.ready;
       const loadedFonts = Array.from(document.fonts)
         .filter((f) => f.status === 'loaded')
         .map((f) => f.family);
-      const bodyFont = getComputedStyle(document.body).fontFamily;
+
       const h1 = document.querySelector('h1');
-      const h1Font = h1 ? getComputedStyle(h1).fontFamily : '';
+      const h1Style = h1 ? getComputedStyle(h1) : null;
+      const bodyStyle = getComputedStyle(document.body);
 
       const brandSvg = document.querySelector('header svg[aria-label="sidequest"]');
       const brandRect = brandSvg ? brandSvg.getBoundingClientRect() : null;
       const brandViewBox = brandSvg ? brandSvg.getAttribute('viewBox') : null;
 
-      const heroBtn = document.querySelector('[data-testid="hero-submit-button"]');
-      const heroBtnStyle = heroBtn ? getComputedStyle(heroBtn) : null;
-      const heroBtnHasContextMark = Boolean(
-        heroBtn?.querySelector('svg[viewBox="0 0 772.32 531.2"]')
+      const heroCta = document.querySelector('[data-testid="hero-primary-cta"]');
+      const heroCtaStyle = heroCta ? getComputedStyle(heroCta) : null;
+      const heroCtaHasMark = Boolean(
+        heroCta?.querySelector('svg[viewBox="0 0 772.32 531.2"]')
       );
 
-      const signinBtn = document.querySelector('[data-testid="topbar-signin-button"]');
-      const signinBtnStyle = signinBtn ? getComputedStyle(signinBtn) : null;
-      const signinBtnHasContextMark = Boolean(
-        signinBtn?.querySelector('svg[viewBox="0 0 772.32 531.2"]')
+      const navSignin = document.querySelector('[data-testid="nav-signin-cta"]');
+      const navSigninStyle = navSignin ? getComputedStyle(navSignin) : null;
+      const navSigninHasMark = Boolean(
+        navSignin?.querySelector('svg[viewBox="0 0 772.32 531.2"]')
+      );
+
+      const closingCta = document.querySelector('[data-testid="closing-primary-cta"]');
+      const closingCtaStyle = closingCta ? getComputedStyle(closingCta) : null;
+      const closingCtaHasMark = Boolean(
+        closingCta?.querySelector('svg[viewBox="0 0 772.32 531.2"]')
+      );
+
+      const devinSection = document.querySelector('#how-it-works');
+      const devinSvgCount = devinSection ? devinSection.querySelectorAll('svg').length : 0;
+
+      const bentoSection = document.querySelector('#sources');
+      const bentoCards = bentoSection
+        ? Array.from(bentoSection.querySelectorAll('[data-testid^="bento-card-"]'))
+        : [];
+      const bentoCardsWithInlineSvg = bentoCards.filter(
+        (card) => card.querySelectorAll('svg').length > 0
+      ).length;
+
+      const creditsSection = document.querySelector('#credits');
+      const creditsHasMark = Boolean(
+        creditsSection?.querySelector('svg[viewBox="0 0 772.32 531.2"]')
       );
 
       return {
         loadedFonts: [...new Set(loadedFonts)],
-        bodyFont,
-        h1Font,
+        bodyFont: bodyStyle.fontFamily,
+        h1Font: h1Style?.fontFamily ?? '',
+        h1FontSize: h1Style?.fontSize ?? '',
+        h1FontWeight: h1Style?.fontWeight ?? '',
         brandVisible: Boolean(brandRect && brandRect.width > 50 && brandRect.height > 10),
         brandViewBox,
-        heroBtnBg: heroBtnStyle?.backgroundColor ?? null,
-        heroBtnHasContextMark,
-        signinBtnBg: signinBtnStyle?.backgroundColor ?? null,
-        signinBtnHasContextMark,
+        heroCtaBg: heroCtaStyle?.backgroundColor ?? null,
+        heroCtaHasMark,
+        navSigninBg: navSigninStyle?.backgroundColor ?? null,
+        navSigninHasMark,
+        closingCtaBg: closingCtaStyle?.backgroundColor ?? null,
+        closingCtaHasMark,
+        devinSvgCount,
+        bentoCardCount: bentoCards.length,
+        bentoCardsWithInlineSvg,
+        creditsHasMark,
       };
     });
 
-    expect(heroAudit.brandVisible).toBe(true);
-    expect(heroAudit.brandViewBox).toBe('-3 -4 779 129');
-    expect(heroAudit.loadedFonts.some((f) => /geist/i.test(f))).toBe(true);
-    expect(heroAudit.bodyFont).toMatch(/geist/i);
-    expect(heroAudit.h1Font).toMatch(/geist/i);
-    expect(heroAudit.heroBtnBg).toBe('rgb(37, 99, 235)');
-    expect(heroAudit.heroBtnHasContextMark).toBe(true);
-    expect(heroAudit.signinBtnBg).toBe('rgb(37, 99, 235)');
-    expect(heroAudit.signinBtnHasContextMark).toBe(true);
+    expect(landingAudit.brandVisible).toBe(true);
+    expect(landingAudit.brandViewBox).toBe('-3 -4 779 129');
+    expect(landingAudit.loadedFonts.some((f) => /geist/i.test(f))).toBe(true);
+    expect(landingAudit.bodyFont).toMatch(/geist/i);
+    expect(landingAudit.h1Font).toMatch(/geist/i);
+    expect(landingAudit.h1FontSize).toBe('56px');
+    expect(landingAudit.h1FontWeight).toBe('600');
+    expect(landingAudit.heroCtaBg).toBe('rgb(37, 99, 235)');
+    expect(landingAudit.heroCtaHasMark).toBe(true);
+    expect(landingAudit.navSigninBg).toBe('rgb(37, 99, 235)');
+    expect(landingAudit.navSigninHasMark).toBe(true);
+    expect(landingAudit.closingCtaBg).toBe('rgb(37, 99, 235)');
+    expect(landingAudit.closingCtaHasMark).toBe(true);
+    expect(landingAudit.devinSvgCount).toBeGreaterThanOrEqual(3);
+    expect(landingAudit.bentoCardCount).toBe(6);
+    expect(landingAudit.bentoCardsWithInlineSvg).toBe(6);
+    expect(landingAudit.creditsHasMark).toBe(true);
+
+    // Verify key landing sections are visible
+    await expect(page.getByTestId('landing-devin-flow')).toBeVisible();
+    await expect(page.getByTestId('landing-bento-grid')).toBeVisible();
+    await expect(page.getByTestId('landing-credits')).toBeVisible();
 
     await assertNoHorizontalOverflow(page, '/ [desktop 1440x900]');
+
+    // Capture desktop visual review screenshots when E2E_CAPTURE_DIR is set
+    const captureDir = ensureCaptureDir();
+    if (captureDir) {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await waitForStableLayout(page, 400);
+      await page.screenshot({
+        path: path.join(captureDir, '01-hero-desktop-1440.png'),
+        fullPage: false,
+      });
+
+      const captureClippedBand = async (
+        startSelector: string,
+        endSelector: string,
+        filename: string,
+        viewportWidth: number
+      ) => {
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await waitForStableLayout(page, 150);
+        const box = await page.evaluate(
+          ({ startSel, endSel }) => {
+            const startEl = document.querySelector(startSel);
+            const endEl = document.querySelector(endSel);
+            if (!startEl || !endEl) return null;
+            const sRect = startEl.getBoundingClientRect();
+            const eRect = endEl.getBoundingClientRect();
+            return {
+              y: Math.max(0, Math.floor(sRect.top + window.scrollY)),
+              height: Math.ceil(eRect.bottom - sRect.top),
+            };
+          },
+          { startSel: startSelector, endSel: endSelector }
+        );
+        if (box && box.height > 0) {
+          await page.screenshot({
+            path: path.join(captureDir, filename),
+            fullPage: true,
+            clip: { x: 0, y: box.y, width: viewportWidth, height: box.height },
+          });
+        }
+      };
+
+      await captureClippedBand('#how-it-works', '#how-it-works', '02-devin-flow-desktop-1440.png', 1440);
+      await captureClippedBand('#sources', '#sources', '03-bento-grid-desktop-1440.png', 1440);
+      await captureClippedBand('#credits', 'footer', '04-credits-cta-desktop-1440.png', 1440);
+
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await waitForStableLayout(page, 200);
+      await page.screenshot({
+        path: path.join(captureDir, '05-landing-full-desktop-1440.png'),
+        fullPage: true,
+      });
+    }
+
+    // Mobile responsive check + mobile screenshots
     await page.setViewportSize(MOBILE_VIEWPORT);
+    await page.evaluate(() => window.scrollTo(0, 0));
     await assertNoHorizontalOverflow(page, '/ [mobile 390x844]');
+    if (captureDir) {
+      await page.screenshot({
+        path: path.join(captureDir, '06-landing-mobile-390.png'),
+        fullPage: false,
+      });
+      const mobileBentoBox = await page.evaluate(() => {
+        const el = document.querySelector('#sources');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { y: Math.max(0, Math.floor(r.top + window.scrollY)), height: Math.ceil(r.height) };
+      });
+      if (mobileBentoBox && mobileBentoBox.height > 0) {
+        await page.screenshot({
+          path: path.join(captureDir, '07-bento-mobile-390.png'),
+          fullPage: true,
+          clip: { x: 0, y: mobileBentoBox.y, width: 390, height: mobileBentoBox.height },
+        });
+      }
+    }
+
     await page.setViewportSize(DESKTOP_VIEWPORT);
+    await page.evaluate(() => window.scrollTo(0, 0));
     await waitForStableLayout(page);
 
-    // OAuth decline flow shows recoverable notice
-    await page.goto('/auth/context/start?simulate=decline');
-    await expect(page).toHaveURL(/\/\?declined=1/);
-    await expect(page.getByTestId('hero-auth-notice')).toBeVisible();
-    await page.goto('/', { waitUntil: 'networkidle' });
+    // Interactive HeroShowcase tabs: Daily Feed -> Deep Prep -> Live Monitors -> Daily Feed
+    const showcase = page.getByTestId('hero-showcase');
+    await expect(showcase.getByRole('tab', { name: 'Daily Feed' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    await expect(showcase.getByText('Cloudflare Startup Credits')).toBeVisible();
 
-    // =========================================================================
-    // 2. MULTI-URL PROGRESSIVE REVEAL & INVALID URL GUARD
-    // =========================================================================
-    await expect(page.getByTestId('hero-multi-url-bar')).toHaveCount(0);
-    await expect(page.getByTestId('hero-add-link-button')).toHaveCount(0);
+    await showcase.getByRole('tab', { name: 'Deep Prep' }).click();
+    await expect(showcase.getByRole('tab', { name: 'Deep Prep' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    await expect(showcase.getByText('Deep Prep Brief')).toBeVisible();
+    await expect(showcase.getByText('Mozilla Builders', { exact: true })).toBeVisible();
 
-    const urlInput = page.getByTestId('hero-url-input');
-    const heroSubmit = page.getByTestId('hero-submit-button');
+    await showcase.getByRole('tab', { name: 'Live Monitors' }).click();
+    await expect(showcase.getByRole('tab', { name: 'Live Monitors' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    await expect(showcase.getByText('Daily 07:00 UTC')).toBeVisible();
 
-    allowExpectedInvalidUrl400 = true;
-    await urlInput.fill('http://127.0.0.1/private');
-    await heroSubmit.click();
-    await expect(page.getByTestId('hero-url-error')).toBeVisible();
-    await expect(page.getByTestId('hero-url-error')).toContainText(/https:\/\//i);
-    allowExpectedInvalidUrl400 = false;
-
-    await urlInput.fill('');
-    await expect(page.getByTestId('hero-multi-url-bar')).toHaveCount(0);
-
-    await urlInput.fill('https://github.com/vercel');
-    await expect(page.getByTestId('hero-multi-url-bar')).toBeVisible();
-    await expect(page.getByTestId('hero-add-link-button')).toBeVisible();
-    await expect(page.getByTestId('hero-add-link-button')).toContainText(
-      /Add X, LinkedIn, or another link/i
+    await showcase.getByRole('tab', { name: 'Daily Feed' }).click();
+    await expect(showcase.getByRole('tab', { name: 'Daily Feed' })).toHaveAttribute(
+      'aria-selected',
+      'true'
     );
 
-    await page.getByTestId('hero-add-link-button').click();
-    await expect(page.getByTestId('hero-queued-url-chip')).toHaveCount(1);
-
-    await urlInput.fill('https://x.com/vercel');
-    await page.getByTestId('hero-add-link-button').click();
-    await expect(page.getByTestId('hero-queued-url-chip')).toHaveCount(2);
+    // OAuth decline flow shows dismissible auth notice
+    await page.goto('/auth/context/start?simulate=decline');
+    await expect(page).toHaveURL(/\/\?declined=1/);
+    const authNotice = page.getByTestId('auth-notice');
+    await expect(authNotice).toBeVisible();
+    await authNotice.getByRole('button', { name: /Dismiss/i }).click();
+    await expect(authNotice).toBeHidden();
 
     // =========================================================================
-    // 3. PREPARE -> DEMO OAUTH -> AUTOSTART LIVE SSE SCAN
+    // 2. HERO SHOWCASE URL INPUT -> PREPARE -> DEMO OAUTH -> AUTOSTART SSE SCAN
     // =========================================================================
     let sawAutostartUrl = false;
     page.on('framenavigated', (frame) => {
@@ -205,7 +314,10 @@ test.describe('Sidequest Conversational Workspace Full E2E Verification', () => 
       }
     });
 
-    await heroSubmit.click();
+    const heroUrlInput = page.getByTestId('hero-url-input');
+    await heroUrlInput.fill('https://github.com/vercel');
+    await heroUrlInput.press('Enter');
+
     await expect(page).toHaveURL(/\/workspace/, { timeout: 15_000 });
     if (page.url().includes('autostart=1')) {
       sawAutostartUrl = true;
@@ -223,7 +335,6 @@ test.describe('Sidequest Conversational Workspace Full E2E Verification', () => 
     await waitForStableLayout(page, 1200);
 
     await expect(page.getByTestId('identity-source-github')).toBeVisible();
-    await expect(page.getByTestId('identity-source-x')).toBeVisible();
     await expect(page.getByTestId('opportunity-grid-count')).toHaveText('9 verified');
     await expect(page.locator('[data-testid^="opportunity-card-"]')).toHaveCount(9);
 
@@ -235,12 +346,11 @@ test.describe('Sidequest Conversational Workspace Full E2E Verification', () => 
     await assertNoHorizontalOverflow(page, '/workspace [desktop 1440x900]');
 
     // =========================================================================
-    // 4. INTERACTIVE SVG GRAPH + FILTERS + INLINE NODE ACTION DOCK
+    // 3. INTERACTIVE SVG GRAPH + FILTERS + INLINE NODE ACTION DOCK
     // =========================================================================
     expect(await page.locator('[data-testid^="graph-node-"]').count()).toBeGreaterThanOrEqual(12);
     expect(await page.locator('[data-opportunity-node]').count()).toBe(9);
 
-    // Category filter click & clear
     const grantCategoryBtn = page.getByTestId('timeline-cat-grant');
     await grantCategoryBtn.click();
     await expect(page.getByTestId('opportunity-grid-count')).toHaveText('2 of 9 shown');
@@ -248,14 +358,12 @@ test.describe('Sidequest Conversational Workspace Full E2E Verification', () => 
     await grantCategoryBtn.click();
     await expect(page.getByTestId('opportunity-grid-count')).toHaveText('9 verified');
 
-    // Timeline bucket filter click & clear
     const urgentBucketBtn = page.getByTestId('timeline-bucket-urgent_7d');
     await urgentBucketBtn.click();
     await expect(page.getByTestId('opportunity-grid-count')).toHaveText('1 of 9 shown');
     await urgentBucketBtn.click();
     await expect(page.getByTestId('opportunity-grid-count')).toHaveText('9 verified');
 
-    // Select an opportunity node in the SVG graph -> open Inline Node Action Dock
     const firstOppNode = page.locator('[data-opportunity-node]').first();
     const selectedOppId = await firstOppNode.getAttribute('data-opportunity-node');
     expect(selectedOppId).toBeTruthy();
@@ -271,7 +379,7 @@ test.describe('Sidequest Conversational Workspace Full E2E Verification', () => 
     await expect(page.getByTestId('dock-prep-in-chat')).toBeVisible();
 
     // =========================================================================
-    // 5. PURE CONVERSATIONAL DEEP PREP, CACHE & MOBILE PROOF-POINT WRAP CHECK
+    // 4. IN-THREAD DEEP PREP BRIEF, CACHE & 390px WRAPPED PROOF-POINTS CHECK
     // =========================================================================
     const creditPill = page.getByTestId('credit-pill');
     const creditsBeforePrep = parseCreditsFromPill(await creditPill.innerText());
@@ -294,17 +402,6 @@ test.describe('Sidequest Conversational Workspace Full E2E Verification', () => 
     const creditsAfterPrep = parseCreditsFromPill(await creditPill.innerText());
     expect(creditsAfterPrep).toBe(creditsBeforePrep - 100);
 
-    // Optional visual capture of updated in-thread Deep Prep Brief + prompt bar at 1440x900
-    await page.evaluate((oppId) => {
-      const el = document.querySelector(`[data-testid="in-thread-prep-brief-${oppId}"]`);
-      if (el) {
-        const top = el.getBoundingClientRect().top + window.scrollY - 125;
-        window.scrollTo(0, Math.max(0, top));
-      }
-    }, selectedOppId);
-    await captureIfEnabled(page, '04-workspace-thread-prep-desktop-1440.png', { fullPage: false });
-
-    // Regression check #1: verify proof points inside in-thread prep brief wrap with 0px overflow on 390x844 mobile
     await page.setViewportSize(MOBILE_VIEWPORT);
     await waitForStableLayout(page, 300);
     await assertNoHorizontalOverflow(page, '/workspace with prep brief [mobile 390x844]');
@@ -337,7 +434,6 @@ test.describe('Sidequest Conversational Workspace Full E2E Verification', () => 
       return {
         found: true,
         itemCount: listItems.length,
-        cardRight: Math.round(cardRect.right),
         maxOverflowPx,
       };
     }, selectedOppId);
@@ -349,16 +445,14 @@ test.describe('Sidequest Conversational Workspace Full E2E Verification', () => 
     await page.setViewportSize(DESKTOP_VIEWPORT);
     await waitForStableLayout(page);
 
-    // Re-trigger prep for the SAME opportunity -> cached response costs 0 additional credits
+    // Re-trigger prep for same opportunity -> 0 additional credits (cached)
     await page.getByTestId(`card-prep-${selectedOppId}`).click();
     await waitForStableLayout(page, 1000);
-    const creditsAfterCachedPrep = parseCreditsFromPill(await creditPill.innerText());
-    expect(creditsAfterCachedPrep).toBe(creditsAfterPrep);
+    expect(parseCreditsFromPill(await creditPill.innerText())).toBe(creditsAfterPrep);
 
     // =========================================================================
-    // 6. CHAT FILTER CLEARING STALE GRAPH SELECTION + CHAT URL INGESTION
+    // 5. CHAT FILTER CLEARING STALE GRAPH SELECTION + CHAT URL ADD_LINKS
     // =========================================================================
-    // Regression check #2: graph node is STILL selected; chat filter must clear it and show 2 of 9 shown
     await expect(page.getByTestId('graph-active-filter-chip')).toBeVisible();
 
     const promptInput = page.getByTestId('workspace-prompt-input');
@@ -371,13 +465,11 @@ test.describe('Sidequest Conversational Workspace Full E2E Verification', () => 
     await expect(page.getByTestId('opportunity-grid-count')).toHaveText('2 of 9 shown');
     await expect(page.locator('[data-testid^="opportunity-card-"]')).toHaveCount(2);
 
-    // Paste a new URL in chat -> prompt-url-detected -> add_links merges LinkedIn source
     await promptInput.fill('Add https://linkedin.com/in/vercel-founder to my profile');
     await expect(page.getByTestId('prompt-url-detected')).toBeVisible();
     await promptSubmit.click();
     await expect(page.getByTestId('identity-source-linkedin')).toBeVisible({ timeout: 20_000 });
 
-    // Clear chat filter to restore full verified grid
     const clearAllBtn = page
       .getByTestId('active-filter-bar')
       .getByRole('button', { name: /clear/i });
@@ -386,7 +478,7 @@ test.describe('Sidequest Conversational Workspace Full E2E Verification', () => 
     }
 
     // =========================================================================
-    // 7. GRID ACTIONS, SLIDE-OVER DRAWERS, MOBILE GRAPH & LEGACY REDIRECTS
+    // 6. GRID ACTIONS, DRAWERS, MOBILE WORKSPACE & LEGACY REDIRECTS
     // =========================================================================
     const firstCard = page.locator('[data-testid^="opportunity-card-"]').first();
     const firstCardTestId = await firstCard.getAttribute('data-testid');
@@ -396,14 +488,12 @@ test.describe('Sidequest Conversational Workspace Full E2E Verification', () => 
     await page.getByTestId(`card-save-${firstCardOppId}`).click();
     await page.getByTestId(`card-applied-${firstCardOppId}`).click();
 
-    // Saved & Applied drawer
     await page.getByTestId('open-saved-drawer').click();
     await expect(page.getByTestId('saved-applied-drawer')).toBeVisible();
     await expect(page.getByTestId(`drawer-opp-${firstCardOppId}`)).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('saved-applied-drawer')).toBeHidden();
 
-    // Monitors & Account drawer
     await page.getByTestId('open-monitors-drawer').click();
     await expect(page.getByTestId('monitors-account-drawer')).toBeVisible();
     await expect(page.getByTestId('drawer-rescan-button')).toBeVisible();
@@ -414,14 +504,12 @@ test.describe('Sidequest Conversational Workspace Full E2E Verification', () => 
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('monitors-account-drawer')).toBeHidden();
 
-    // Mobile graph fallback & 0px overflow
     await page.setViewportSize(MOBILE_VIEWPORT);
     await expect(page.getByTestId('builder-graph-mobile')).toBeVisible();
     await expect(page.getByTestId('builder-graph-svg')).toBeHidden();
     await assertNoHorizontalOverflow(page, '/workspace [mobile 390x844]');
     await page.setViewportSize(DESKTOP_VIEWPORT);
 
-    // Legacy route redirects
     await page.goto('/feed', { waitUntil: 'networkidle' });
     await expect(page).toHaveURL(/\/workspace$/);
 
@@ -437,7 +525,7 @@ test.describe('Sidequest Conversational Workspace Full E2E Verification', () => 
     await expect(page.getByTestId('graph-node-action-dock')).toBeVisible();
 
     // =========================================================================
-    // 8. STRICT ERROR INVARIANTS
+    // 7. STRICT ERROR INVARIANTS
     // =========================================================================
     expect(consoleErrors, `Unexpected console errors: ${consoleErrors.join('; ')}`).toEqual([]);
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join('; ')}`).toEqual([]);
