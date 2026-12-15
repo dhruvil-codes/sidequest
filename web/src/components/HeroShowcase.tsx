@@ -182,28 +182,38 @@ export function HeroShowcase({ ctaHref }: { ctaHref: string }) {
           </p>
         </div>
 
-        {/* Center elevated white card + desktop floating callout chips */}
+        {/* Center elevated white card + desktop floating callout chips in outer grid margins */}
         <div className="relative">
-          {/* Right desktop floating chip positioned cleanly outside row content */}
+          {/* Right desktop floating chip */}
           <div
-            className="pointer-events-none absolute -right-48 top-[38%] z-20 hidden items-center gap-2 rounded-xl border border-[#EAECEF] bg-white px-3 py-2 text-[12px] font-medium text-[#374151] whitespace-nowrap lg:flex"
+            className="pointer-events-none absolute left-[calc(100%+12px)] top-[34%] z-20 hidden w-[184px] items-start gap-2.5 rounded-xl border border-[#EAECEF] bg-white px-3 py-2.5 lg:flex xl:w-[208px]"
             style={{ boxShadow: 'var(--shadow-float)' }}
           >
-            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#EFF6FF] text-[#1D85FF]">
+            <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#EFF6FF] text-[#1D85FF]">
               <Sparkles className="h-3 w-3" />
             </span>
-            <span>Deep Prep Brief ready · Tailored to your repos</span>
+            <span className="min-w-0 leading-[1.35]">
+              <span className="block text-[12px] font-medium text-[#111315]">
+                Deep Prep Brief ready
+              </span>
+              <span className="block text-[11px] text-[#6B7280]">Tailored to your repos</span>
+            </span>
           </div>
 
-          {/* Left desktop floating chip positioned cleanly outside row metrics */}
+          {/* Left desktop floating chip */}
           <div
-            className="pointer-events-none absolute -left-44 bottom-[12%] z-20 hidden items-center gap-2 rounded-xl border border-[#EAECEF] bg-white px-3 py-2 text-[12px] font-medium text-[#374151] whitespace-nowrap lg:flex"
+            className="pointer-events-none absolute right-[calc(100%+12px)] bottom-[16%] z-20 hidden w-[176px] items-start gap-2.5 rounded-xl border border-[#EAECEF] bg-white px-3 py-2.5 lg:flex xl:w-[196px]"
             style={{ boxShadow: 'var(--shadow-float)' }}
           >
-            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#ECFDF3] text-[#15803D]">
+            <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#ECFDF3] text-[#15803D]">
               <Check className="h-3 w-3" />
             </span>
-            <span>Verified open · Closes in 9 days</span>
+            <span className="min-w-0 leading-[1.35]">
+              <span className="block text-[12px] font-medium text-[#111315]">Verified open</span>
+              <span className="block text-[11px] text-[#6B7280] tabular-nums">
+                Closes in 9 days
+              </span>
+            </span>
           </div>
 
           <div
