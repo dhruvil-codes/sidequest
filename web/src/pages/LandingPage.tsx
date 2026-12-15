@@ -1,498 +1,320 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { MAX_PENDING_URLS } from '../../../shared/types';
-import { Add, Icon, Link as LinkIcon } from '@/components/quartz/icon';
-import { Alert, AlertDescription, AlertTitle } from '@/components/quartz/ui/alert';
-import { Badge } from '@/components/quartz/ui/badge';
+import { Link, useSearchParams } from 'react-router-dom';
+import {
+  Alert,
+  AlertClose,
+  AlertDescription,
+} from '@/components/quartz/ui/alert';
 import { Button } from '@/components/quartz/ui/button';
-import { Chip, ChipButton, ChipGroup } from '@/components/quartz/ui/chip';
-import { Input } from '@/components/quartz/ui/input';
 import { BrandMark } from '../components/BrandMark';
 import { ContextDevLogo } from '../components/ContextDevLogo';
+import { HeroShowcase } from '../components/HeroShowcase';
+import { LandingBentoGrid } from '../components/LandingBentoGrid';
+import { LandingDevinFlow } from '../components/LandingDevinFlow';
+import { SourceLogosStrip } from '../components/SourceLogosStrip';
 import { useSession } from '../context/SessionContext';
-import {
-  ApiClientError,
-  detectSourceKindFromUrl,
-  prepareContextOAuth,
-  SOURCE_KIND_LABELS,
-} from '../lib/api';
 
-const SESSION_URLS_KEY = 'sidequest_hero_pending_urls';
-
-const EXAMPLE_LINKS = [
-  { label: 'github.com/maya-chen', value: 'https://github.com/maya-chen' },
-  { label: 'x.com/mayabuilds', value: 'https://x.com/mayabuilds' },
-  { label: 'linkedin.com/in/maya-chen-dev', value: 'https://linkedin.com/in/maya-chen-dev' },
-];
-
-const WORKFLOW_STEPS = [
+const CREDIT_BREAKDOWN = [
   {
-    index: '01',
-    title: 'Multi-source builder extraction',
-    body: 'Context.dev reads your GitHub repositories, X posts, LinkedIn roles, and portfolio to pull active startups, shipping history, and technical stack.',
+    figure: '1,000',
+    label: 'Free monthly credits',
+    detail: 'Included on every Context.dev developer account. No subscription fee.',
   },
   {
-    index: '02',
-    title: 'Live Builder-to-Opportunity graph',
-    body: 'Every matched grant, credit program, hackathon, fellowship, or bounty links back to the exact repo, venture, or skill that qualified you.',
+    figure: '25',
+    label: 'Credits per workspace scan',
+    detail: 'Reads up to 5 public links, verifies deadlines in UTC, and maps live calls.',
   },
   {
-    index: '03',
-    title: 'Verified deadlines & in-thread prep',
-    body: 'Expired calls are dropped before you see them. Open official applications directly or generate a 100-credit Deep Prep Brief right inside chat.',
+    figure: '100',
+    label: 'Credits per Deep Prep Brief',
+    detail: 'Tailored fit analysis, positioning strategy, and copyable draft starters.',
+  },
+  {
+    figure: '0',
+    label: 'Credits for cached revisits',
+    detail: 'Saved briefs, daily feeds, and filtered views stay free forever. Zero API keys.',
   },
 ];
-
-function formatUrlLabel(rawUrl: string): string {
-  const trimmed = rawUrl.trim();
-  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-  try {
-    const parsed = new URL(withScheme);
-    const host = parsed.hostname.replace(/^www\./, '');
-    const path = parsed.pathname === '/' ? '' : parsed.pathname.replace(/\/+$/, '');
-    const combined = `${host}${path}`;
-    return combined.length > 36 ? `${combined.slice(0, 35)}...` : combined;
-  } catch {
-    return trimmed;
-  }
-}
 
 export function LandingPage() {
-  const { authenticated, loading: sessionLoading } = useSession();
-  const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const inputRef = useRef<HTMLInputElement>(null);
+  const { authenticated, account } = useSession();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [inputValue, setInputValue] = useState('');
-  const [queuedUrls, setQueuedUrls] = useState<string[]>([]);
-  const [submitting, setSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const declined = searchParams.get('declined') === '1';
+  const authError = searchParams.get('auth_error');
+  const isReadyUser = authenticated && Boolean(account?.onboarded);
+  const primaryHref = isReadyUser ? '/workspace' : '/auth/context/start';
 
-  const authNotice = useMemo(() => {
-    if (searchParams.get('declined') === '1') {
-      return 'Context.dev sign-in was canceled. Your links are still here whenever you want to try again.';
-    }
-    const authError = searchParams.get('auth_error');
-    if (authError === 'invalid_state') {
-      return 'Your sign-in session expired before returning from Context.dev. Submit your links to start a fresh connection.';
-    }
-    if (authError) {
-      return 'Context.dev sign-in did not complete. Check your links and try connecting again.';
-    }
-    return null;
-  }, [searchParams]);
-
-  // Restore entered URLs after a declined or interrupted OAuth redirect
-  useEffect(() => {
-    try {
-      const saved = sessionStorage.getItem(SESSION_URLS_KEY);
-      if (!saved) return;
-      const parsed = JSON.parse(saved) as unknown;
-      if (Array.isArray(parsed)) {
-        const clean = parsed.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
-        if (clean.length === 1) {
-          setInputValue(clean[0]);
-        } else if (clean.length > 1) {
-          setQueuedUrls(clean.slice(0, MAX_PENDING_URLS));
-        }
-      }
-    } catch {
-      // Ignore storage failures
-    }
-  }, []);
-
-  const showAddMore = inputValue.trim().length > 0 || queuedUrls.length > 0;
-  const canAddMore = queuedUrls.length < MAX_PENDING_URLS;
-
-  const persistPendingUrls = (urls: string[]) => {
-    try {
-      sessionStorage.setItem(SESSION_URLS_KEY, JSON.stringify(urls));
-    } catch {
-      // Ignore storage failures
-    }
-  };
-
-  const addCurrentInputAsChip = (): boolean => {
-    const candidate = inputValue.trim();
-    if (!candidate) return false;
-    if (queuedUrls.length >= MAX_PENDING_URLS) {
-      setErrorMessage(`You can attach up to ${MAX_PENDING_URLS} links at once.`);
-      return false;
-    }
-    const normalizedKey = candidate.toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
-    const duplicate = queuedUrls.some(
-      (u) => u.toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '') === normalizedKey
-    );
-    if (duplicate) {
-      setInputValue('');
-      setErrorMessage(null);
-      inputRef.current?.focus();
-      return true;
-    }
-    const next = [...queuedUrls, candidate];
-    setQueuedUrls(next);
-    setInputValue('');
-    setErrorMessage(null);
-    persistPendingUrls(next);
-    inputRef.current?.focus();
-    return true;
-  };
-
-  const handleRemoveUrl = (urlToRemove: string) => {
-    const next = queuedUrls.filter((u) => u !== urlToRemove);
-    setQueuedUrls(next);
-    persistPendingUrls(next);
-  };
-
-  const handleExampleClick = (exampleUrl: string) => {
-    setErrorMessage(null);
-    if (!inputValue.trim() && queuedUrls.length === 0) {
-      setInputValue(exampleUrl);
-      inputRef.current?.focus();
-      return;
-    }
-    const combined = [...queuedUrls];
-    if (inputValue.trim()) {
-      combined.push(inputValue.trim());
-      setInputValue('');
-    }
-    if (!combined.includes(exampleUrl) && combined.length < MAX_PENDING_URLS) {
-      combined.push(exampleUrl);
-    }
-    setQueuedUrls(combined);
-    persistPendingUrls(combined);
-    inputRef.current?.focus();
-  };
-
-  const handleInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === ',' && inputValue.trim()) {
-      event.preventDefault();
-      addCurrentInputAsChip();
-    }
-  };
-
-  const handleSubmit = async (event: FormEvent) => {
-    event.preventDefault();
-    setErrorMessage(null);
-
-    const collected = [...queuedUrls];
-    const current = inputValue.trim();
-    if (current) {
-      collected.push(current);
-    }
-
-    if (collected.length === 0) {
-      setErrorMessage('Enter a public GitHub, X, LinkedIn, portfolio, or startup URL to scan.');
-      inputRef.current?.focus();
-      return;
-    }
-
-    if (collected.length > MAX_PENDING_URLS) {
-      setErrorMessage(`Please keep your initial scan to ${MAX_PENDING_URLS} links or fewer.`);
-      return;
-    }
-
-    persistPendingUrls(collected);
-    setSubmitting(true);
-
-    try {
-      const response = await prepareContextOAuth(collected);
-      try {
-        sessionStorage.removeItem(SESSION_URLS_KEY);
-      } catch {
-        // Ignore storage failures
-      }
-      if (response.alreadyAuthenticated || response.redirectTo.startsWith('/workspace')) {
-        navigate(response.redirectTo);
-      } else {
-        window.location.assign(response.redirectTo);
-      }
-    } catch (err) {
-      if (err instanceof ApiClientError) {
-        setErrorMessage(err.message);
-      } else {
-        setErrorMessage('Could not validate that link. Enter a public https:// profile URL.');
-      }
-      setSubmitting(false);
-    }
+  const dismissNotice = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('declined');
+    next.delete('auth_error');
+    setSearchParams(next, { replace: true });
   };
 
   return (
-    <div className="min-h-dvh bg-page text-text-1 flex flex-col">
-      {/* Minimal 56px editorial topbar */}
-      <header className="sticky top-0 z-20 h-14 border-b border-hair bg-page">
-        <div className="mx-auto flex h-full max-w-6xl items-center justify-between gap-4 px-5 sm:px-8">
-          <Link
-            to="/"
-            className="inline-flex items-center focus-visible:focus-ring rounded-inner"
-            aria-label="Sidequest home"
+    <div className="min-h-dvh text-text-1">
+      {/* 1. Light editorial top announcement hairline strip */}
+      <div className="border-b border-hair bg-page px-(--gutter-sm) py-2 text-center type-body-sm text-text-2">
+        <p className="inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+          <span>Free forever using your own Context.dev credits.</span>
+          <a
+            href="#how-it-works"
+            className="type-label text-text-1 underline underline-offset-4 transition-colors duration-(--dur-fast) hover:text-text-2"
           >
-            <BrandMark variant="lockup" size="md" />
+            See how it works
+          </a>
+        </p>
+      </div>
+
+      {/* 2. Solid minimal sticky navbar */}
+      <header className="sticky top-0 z-10 border-b border-hair bg-page">
+        <div className="mx-auto flex h-(--topbar) max-w-(--container) items-center justify-between px-(--gutter-sm) sm:px-(--gutter) lg:px-12">
+          <Link to="/" className="rounded-soft">
+            <BrandMark />
           </Link>
 
-          <nav aria-label="Landing navigation" className="flex items-center gap-2 sm:gap-4">
-            <a
-              href="#how-it-works"
-              className="hidden sm:inline-flex type-label text-text-2 hover:text-text-1 transition-colors px-2 py-1 rounded-inner focus-visible:focus-ring"
-            >
-              How it works
-            </a>
-            <a
-              href="#sources"
-              className="hidden sm:inline-flex type-label text-text-2 hover:text-text-1 transition-colors px-2 py-1 rounded-inner focus-visible:focus-ring"
-            >
-              Sources
-            </a>
-            {!sessionLoading && authenticated ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                nativeButton={false}
-                role="link"
-                data-testid="topbar-workspace-link"
-                render={<Link to="/workspace" />}
+          <div className="flex items-center gap-5">
+            <nav aria-label="Landing sections" className="hidden items-center gap-6 md:flex">
+              <a
+                href="#how-it-works"
+                className="type-label text-text-2 transition-colors duration-(--dur-fast) hover:text-text-1"
               >
-                Open workspace
-              </Button>
-            ) : (
-              <Button
-                variant="secondary"
-                size="sm"
-                nativeButton={false}
-                role="link"
-                className="context-connect-btn"
-                data-testid="topbar-signin-button"
-                render={<a href="/auth/context/start" />}
+                How it works
+              </a>
+              <a
+                href="#sources"
+                className="type-label text-text-2 transition-colors duration-(--dur-fast) hover:text-text-1"
               >
-                <ContextDevLogo className="h-3 w-auto" />
-                <span>Sign in</span>
-              </Button>
-            )}
-          </nav>
+                Sources
+              </a>
+              <a
+                href="#credits"
+                className="type-label text-text-2 transition-colors duration-(--dur-fast) hover:text-text-1"
+              >
+                Credits
+              </a>
+            </nav>
+
+            <span aria-hidden="true" className="sq-nav-divider hidden md:block" />
+
+            <div>
+              {isReadyUser ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  nativeButton={false}
+                  role="link"
+                  className="context-connect-btn gap-1.5"
+                  data-testid="nav-signin-cta"
+                  render={<Link to="/workspace" />}
+                >
+                  <ContextDevLogo className="h-3 w-auto" />
+                  <span>Open workspace</span>
+                </Button>
+              ) : (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  nativeButton={false}
+                  role="link"
+                  className="context-connect-btn gap-1.5"
+                  data-testid="nav-signin-cta"
+                  render={<a href="/auth/context/start" />}
+                >
+                  <ContextDevLogo className="h-3 w-auto" />
+                  <span>Sign in</span>
+                </Button>
+              )}
+            </div>
+          </div>
         </div>
       </header>
 
-      <main className="flex-1">
-        <div className="mx-auto max-w-6xl lg:border-x lg:border-hair">
-          {/* Editorial Hero Canvas */}
-          <section className="border-b border-hair px-5 pt-14 pb-16 sm:px-10 sm:pt-20 sm:pb-20">
-            <div className="max-w-3xl space-y-6">
-              <h1 className="type-display sm:type-display-lg text-text-1 tracking-display sq-display-optical">
-                Drop your links. Map live grants, credits, and fellowships.
+      {/* Architectural outer hatched gutters + framed editorial column */}
+      <main className="sq-editorial-canvas">
+        <div className="mx-auto max-w-(--container) bg-page lg:border-x lg:border-hair">
+          {/* Dismissible inline auth notice */}
+          {(declined || authError) && (
+            <div className="border-b border-hair px-(--gutter-sm) py-4 sm:px-10 lg:px-12">
+              <Alert data-testid="auth-notice" onDismiss={dismissNotice}>
+                <AlertDescription>
+                  {declined
+                    ? "Sign-in was canceled. You can connect with Context.dev whenever you're ready."
+                    : 'We could not finish signing you in with Context.dev. Please try connecting again.'}
+                </AlertDescription>
+                <AlertClose label="Dismiss notice" />
+              </Alert>
+            </div>
+          )}
+
+          {/* 3. Exact Confirmed Left-Aligned Editorial Hero Copy Block */}
+          <section className="border-b border-hair px-(--gutter-sm) pt-10 pb-9 sm:px-10 sm:pt-12 sm:pb-10 lg:px-12 lg:pt-14 lg:pb-11">
+            <div className="max-w-5xl text-start">
+              <h1 className="type-display text-text-1 sm:type-display-lg">
+                Grants, credits, and hackathons
+                <br />
+                <span>matched to what you build</span>
               </h1>
-              <p className="type-body-lg text-text-2 max-w-2xl">
-                Sidequest scrapes your GitHub, X, LinkedIn, or portfolio through Context.dev,
-                connects your startups and stack to verified open opportunities, and drafts
-                applications in one conversational workspace.
+
+              <p className="sq-hero-subtitle mt-4 type-body-lg text-text-2">
+                Paste your GitHub or portfolio. Sidequest scans the live web every morning, verifies
+                deadlines, and preps your applications in one click.
               </p>
 
-              {/* Single Universal Link Input + Progressive Multi-Link Reveal */}
-              <form
-                onSubmit={(e) => {
-                  void handleSubmit(e);
-                }}
-                className="space-y-3 pt-2"
-                noValidate
-              >
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-stretch">
-                  <div className="flex-1 min-w-0">
-                    <label htmlFor="hero-url-input" className="sr-only">
-                      Enter your portfolio or GitHub link
-                    </label>
-                    <Input
-                      ref={inputRef}
-                      id="hero-url-input"
-                      data-testid="hero-url-input"
-                      size="lg"
-                      type="url"
-                      value={inputValue}
-                      onValueChange={(val) => {
-                        setInputValue(val);
-                        if (errorMessage) setErrorMessage(null);
-                      }}
-                      onKeyDown={handleInputKeyDown}
-                      placeholder="Enter your portfolio or GitHub link"
-                      prefix={<Icon icon={LinkIcon} size={16} />}
-                      aria-invalid={Boolean(errorMessage) || undefined}
-                      autoComplete="url"
-                    />
-                  </div>
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    size="lg"
-                    arrow
-                    pending={submitting}
-                    pendingLabel="Connecting..."
-                    className="context-connect-btn shrink-0"
-                    data-testid="hero-submit-button"
-                  >
-                    <ContextDevLogo className="h-3.5 w-auto" />
-                    <span>
-                      {authenticated ? 'Scan with Context.dev' : 'Connect with Context.dev'}
-                    </span>
-                  </Button>
-                </div>
+              <div className="mt-6 flex flex-wrap items-center gap-3">
+                <Button
+                  variant="primary"
+                  size="lg"
+                  arrow
+                  nativeButton={false}
+                  role="link"
+                  className="context-connect-btn gap-2"
+                  data-testid="hero-primary-cta"
+                  render={<a href={primaryHref} />}
+                >
+                  <ContextDevLogo className="h-3.5 w-auto" />
+                  <span>{isReadyUser ? 'Open workspace' : 'Connect with Context.dev'}</span>
+                </Button>
 
-                {/* Queued multi-URL chips + quiet "+ Add X, LinkedIn, or another link" reveal */}
-                {showAddMore && (
-                  <div
-                    className="flex flex-wrap items-center gap-2 pt-1"
-                    data-motion="reveal"
-                    data-testid="hero-multi-url-bar"
-                  >
-                    {queuedUrls.length > 0 && (
-                      <ChipGroup>
-                        {queuedUrls.map((url) => {
-                          const kind = detectSourceKindFromUrl(url);
-                          return (
-                            <Chip
-                              key={url}
-                              size="sm"
-                              onRemove={() => handleRemoveUrl(url)}
-                              removeLabel={`Remove ${formatUrlLabel(url)}`}
-                              focusAfterEmpty={inputRef}
-                              data-testid="hero-queued-url-chip"
-                            >
-                              <span className="inline-flex items-center gap-1.5">
-                                <span className="text-text-3">{SOURCE_KIND_LABELS[kind]}</span>
-                                <span>{formatUrlLabel(url)}</span>
-                              </span>
-                            </Chip>
-                          );
-                        })}
-                      </ChipGroup>
-                    )}
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  nativeButton={false}
+                  role="link"
+                  render={<a href="#how-it-works" />}
+                >
+                  See how it works
+                </Button>
+              </div>
 
-                    {canAddMore && inputValue.trim().length > 0 && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          addCurrentInputAsChip();
-                        }}
-                        data-testid="hero-add-link-button"
-                      >
-                        <Icon icon={Add} size={12} />
-                        <span>Add X, LinkedIn, or another link</span>
-                      </Button>
-                    )}
-
-                    {queuedUrls.length > 0 && (
-                      <span className="type-body-sm text-text-3 data">
-                        {queuedUrls.length}/{MAX_PENDING_URLS} links attached
-                      </span>
-                    )}
-                  </div>
-                )}
-
-                {errorMessage && (
-                  <Alert status="fail" size="sm" data-testid="hero-url-error">
-                    <AlertTitle>Check your link</AlertTitle>
-                    <AlertDescription>{errorMessage}</AlertDescription>
-                  </Alert>
-                )}
-
-                {authNotice && !errorMessage && (
-                  <Alert status="warn" size="sm" data-testid="hero-auth-notice">
-                    <AlertTitle>Connection not completed</AlertTitle>
-                    <AlertDescription>{authNotice}</AlertDescription>
-                  </Alert>
-                )}
-
-                {/* Quiet example prefills */}
-                <div className="flex flex-wrap items-center gap-2 pt-2">
-                  <span className="type-body-sm text-text-3">Try an example:</span>
-                  <ChipGroup>
-                    {EXAMPLE_LINKS.map((item) => (
-                      <ChipButton
-                        key={item.value}
-                        size="xs"
-                        onClick={() => handleExampleClick(item.value)}
-                        data-testid={`hero-example-${detectSourceKindFromUrl(item.value)}`}
-                      >
-                        {item.label}
-                      </ChipButton>
-                    ))}
-                  </ChipGroup>
-                </div>
-              </form>
-
-              {/* Context.dev attribution bar */}
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-4 border-t border-hair type-body-sm text-text-2">
-                <span className="inline-flex items-center gap-2">
-                  <ContextDevLogo className="h-3 w-auto context-brand-mark" />
-                  <span>Powered by your Context.dev OAuth credits</span>
-                </span>
-                <span className="text-text-3" aria-hidden="true">
-                  /
-                </span>
-                <span>Live deadline gate drops expired calls</span>
-                <span className="text-text-3" aria-hidden="true">
-                  /
-                </span>
-                <span>Direct verified application links</span>
+              <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-1.5 type-body-sm text-text-3 data">
+                <span>Free forever</span>
+                <span>1,000 free monthly Context.dev credits</span>
+                <span>No API keys</span>
               </div>
             </div>
           </section>
 
-          {/* How it works — 3-column architectural hairline strip */}
-          <section id="how-it-works" className="border-b border-hair">
-            <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-hair">
-              {WORKFLOW_STEPS.map((step) => (
-                <div key={step.index} className="p-6 sm:p-8 space-y-2.5">
-                  <div className="type-label-sm text-text-3 data">{step.index}</div>
-                  <h2 className="type-heading-xs text-text-1">{step.title}</h2>
-                  <p className="type-body text-text-2">{step.body}</p>
+          {/* 4. Exact Confirmed Full-Width Framed Hero Showcase Stage */}
+          <section aria-label="Sidequest interactive preview" className="border-b border-hair">
+            <HeroShowcase ctaHref={primaryHref} isReadyUser={isReadyUser} />
+          </section>
+
+          {/* 5. Exact Confirmed Real Builder Ecosystem Sources Strip */}
+          <SourceLogosStrip />
+
+          {/* 6. Section 2: Devin.ai-style 01 / 02 / 03 Alternating Visual Showcase Flow */}
+          <LandingDevinFlow primaryHref={primaryHref} />
+
+          {/* 7. Section 3: 6-Card Asymmetric Animated-SVG Bento Grid */}
+          <LandingBentoGrid />
+
+          {/* 8. Section 4: Credits & Transparency Strip */}
+          <section id="credits" data-testid="landing-credits" className="border-b border-hair">
+            <div className="px-(--gutter-sm) pt-14 pb-10 sm:px-10 sm:pt-16 lg:px-12">
+              <div className="flex flex-wrap items-center gap-2 type-label-sm text-text-2">
+                <ContextDevLogo className="context-brand-mark h-3.5 w-auto" />
+                <span>BYO Context.dev credits</span>
+              </div>
+              <h2 className="mt-2.5 max-w-2xl type-heading-lg text-text-1 sm:type-display">
+                Transparent usage on your own Context.dev allowance
+              </h2>
+              <p className="mt-3 max-w-2xl type-body-lg text-text-2">
+                Sidequest never charges a subscription or stores an API key. Connect with
+                Context.dev OAuth and pay only when you trigger a live scan or Deep Prep Brief.
+              </p>
+            </div>
+
+            <div className="sq-credits-grid">
+              {CREDIT_BREAKDOWN.map((item) => (
+                <div key={item.label} className="sq-credit-cell">
+                  <div className="type-stat-lg text-text-1 data">{item.figure}</div>
+                  <div className="mt-2 type-label text-text-1">{item.label}</div>
+                  <p className="mt-1.5 type-body-sm text-text-2">{item.detail}</p>
                 </div>
               ))}
             </div>
           </section>
 
-          {/* Sources & verified opportunity categories */}
-          <section id="sources" className="px-5 py-10 sm:px-10 sm:py-12">
-            <div className="grid grid-cols-1 gap-8 md:grid-cols-2">
-              <div className="space-y-3">
-                <h2 className="type-heading-xs text-text-1">Profile sources Sidequest reads</h2>
-                <p className="type-body text-text-2">
-                  Start with one link and paste more in chat anytime. Sidequest merges signals
-                  across every public profile you attach.
+          {/* 9. Closing CTA Band */}
+          <section className="sq-closing-band px-(--gutter-sm) py-16 sm:px-10 sm:py-20 lg:px-12">
+            <div className="flex flex-col items-start justify-between gap-6 md:flex-row md:items-center">
+              <div className="max-w-xl">
+                <h2 className="type-heading-lg text-text-1 sm:type-display">
+                  Ready to see what your code qualifies for?
+                </h2>
+                <p className="mt-2.5 type-body-lg text-text-2">
+                  Connect once with Context.dev to map your GitHub, X, and portfolio to open
+                  non-dilutive funding in under a minute.
                 </p>
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <Badge variant="outline">GitHub</Badge>
-                  <Badge variant="outline">X / Twitter</Badge>
-                  <Badge variant="outline">LinkedIn</Badge>
-                  <Badge variant="outline">Personal Portfolio</Badge>
-                  <Badge variant="outline">Startup Site</Badge>
-                </div>
               </div>
 
-              <div className="space-y-3">
-                <h2 className="type-heading-xs text-text-1">Verified open opportunity kinds</h2>
-                <p className="type-body text-text-2">
-                  Every opportunity is live-scraped and checked against today&apos;s UTC date so
-                  closed deadlines never enter your graph.
-                </p>
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <Badge kind="run">Grant</Badge>
-                  <Badge kind="agent">Startup Credits</Badge>
-                  <Badge kind="deploy">Hackathon</Badge>
-                  <Badge kind="key">Fellowship</Badge>
-                  <Badge kind="model">Bounty</Badge>
-                </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  arrow
+                  nativeButton={false}
+                  role="link"
+                  className="context-connect-btn gap-2"
+                  data-testid="closing-primary-cta"
+                  render={<a href={primaryHref} />}
+                >
+                  <ContextDevLogo className="h-3.5 w-auto" />
+                  <span>{isReadyUser ? 'Open workspace' : 'Connect with Context.dev'}</span>
+                </Button>
               </div>
             </div>
           </section>
         </div>
       </main>
 
+      {/* 10. Editorial Footer */}
       <footer className="border-t border-hair bg-page">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-5 sm:px-8">
-          <BrandMark variant="lockup" size="sm" className="text-text-2" />
-          <p className="type-body-sm text-text-3">
-            Live non-dilutive discovery for software builders via Context.dev.
-          </p>
+        <div className="mx-auto flex max-w-(--container) flex-col items-start justify-between gap-6 px-(--gutter-sm) py-10 sm:flex-row sm:items-center sm:px-(--gutter) lg:px-12">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-3">
+              <BrandMark size="sm" />
+              <span className="inline-flex items-center gap-1.5 type-body-sm text-text-2">
+                <ContextDevLogo className="context-brand-mark h-3 w-auto" />
+                <span>Powered by Context.dev OAuth</span>
+              </span>
+            </div>
+            <p className="type-body-sm text-text-3">
+              Reads public profile links only. Disconnect anytime.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-5">
+            <a
+              href="#how-it-works"
+              className="type-label-sm text-text-2 transition-colors duration-(--dur-fast) hover:text-text-1"
+            >
+              How it works
+            </a>
+            <a
+              href="#sources"
+              className="type-label-sm text-text-2 transition-colors duration-(--dur-fast) hover:text-text-1"
+            >
+              Sources
+            </a>
+            <a
+              href="#credits"
+              className="type-label-sm text-text-2 transition-colors duration-(--dur-fast) hover:text-text-1"
+            >
+              Credits
+            </a>
+            <Button
+              variant="ghost"
+              size="sm"
+              nativeButton={false}
+              role="link"
+              render={<a href={primaryHref} />}
+            >
+              {isReadyUser ? 'Open workspace' : 'Sign in'}
+            </Button>
+          </div>
         </div>
       </footer>
     </div>

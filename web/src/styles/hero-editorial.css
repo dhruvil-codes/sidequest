@@ -1,0 +1,313 @@
+/* Architectural editorial framing, subtle hatched gutters, notched showcase tab dock,
+   bespoke Frost-alpine SVG backdrop palette, and floating 2-pane desktop window.
+   All visual roles derive from Quartz Frost tokens so light editorial hierarchy stays crisp. */
+
+.quartz .sq-editorial-canvas {
+  background-color: var(--surface-canvas);
+}
+
+@media (min-width: 1024px) {
+  .quartz .sq-editorial-canvas {
+    background-image: repeating-linear-gradient(
+      -45deg,
+      transparent 0 7px,
+      oklch(var(--ink-c) / 0.042) 7px 8px
+    );
+  }
+}
+
+.quartz .sq-hero-subtitle {
+  max-width: 54ch;
+}
+
+.quartz .sq-nav-divider {
+  width: 1px;
+  height: 16px;
+  background-color: var(--line-row);
+}
+
+/* Full-bleed showcase stage framed inside the editorial rails */
+.quartz .sq-showcase-stage {
+  position: relative;
+  overflow: hidden;
+  padding: 0 12px 24px;
+  background-color: oklch(88% 0.015 216);
+}
+
+@media (min-width: 640px) {
+  .quartz .sq-showcase-stage {
+    padding: 0 24px 36px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .quartz .sq-showcase-stage {
+    padding: 0 40px 44px;
+  }
+}
+
+/* Centered top notched tab dock tucked into the upper border of the showcase */
+.quartz .sq-notch-wrap {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  justify-content: center;
+  margin-bottom: 18px;
+}
+
+@media (min-width: 768px) {
+  .quartz .sq-notch-wrap {
+    margin-bottom: 26px;
+  }
+}
+
+.quartz .sq-notch-dock {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  background-color: var(--surface-page);
+  padding: 6px 10px 8px;
+  border-radius: 0 0 14px 14px;
+  box-shadow: 0 1px 0 var(--line-frame);
+}
+
+/* Concave architectural shoulders blending the dock cleanly into the top edge */
+.quartz .sq-notch-dock::before,
+.quartz .sq-notch-dock::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+}
+
+.quartz .sq-notch-dock::before {
+  left: -14px;
+  border-top-right-radius: 14px;
+  box-shadow: 6px -6px 0 6px var(--surface-page);
+}
+
+.quartz .sq-notch-dock::after {
+  right: -14px;
+  border-top-left-radius: 14px;
+  box-shadow: -6px -6px 0 6px var(--surface-page);
+}
+
+/* Style Quartz Tabs inside the notched dock without restyling control primitives in JSX */
+.quartz .sq-notch-tabs [data-slot='tabs-list'] {
+  width: auto;
+  gap: 2px;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.quartz .sq-notch-tabs [data-slot='tabs-trigger'] {
+  min-height: 30px;
+  padding-inline: 11px;
+  border-radius: var(--radius-soft);
+  font: var(--type-label-sm);
+  color: var(--text-2);
+  box-shadow: none;
+}
+
+@media (min-width: 640px) {
+  .quartz .sq-notch-tabs [data-slot='tabs-trigger'] {
+    padding-inline: 14px;
+    font: var(--type-label);
+  }
+}
+
+.quartz .sq-notch-tabs [data-slot='tabs-trigger']:hover:not([data-active]) {
+  background-color: var(--surface-hover);
+  color: var(--text-1);
+}
+
+.quartz .sq-notch-tabs [data-slot='tabs-trigger'][data-active] {
+  background-color: var(--surface-card);
+  color: var(--text-1);
+  box-shadow: inset 0 0 0 1px var(--line-frame);
+}
+
+/* Bespoke full-bleed vector alpine backdrop (zero sky gradient, zero clouds, zero sun) */
+.quartz .sq-backdrop-svg {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
+}
+
+.quartz .sq-mtn-ground {
+  fill: oklch(87.5% 0.015 216);
+}
+
+.quartz .sq-mtn-distant {
+  fill: oklch(82.5% 0.018 220);
+}
+
+.quartz .sq-mtn-distant-shade {
+  fill: oklch(78% 0.02 224);
+}
+
+.quartz .sq-mtn-peak-light {
+  fill: oklch(96.8% 0.005 232);
+}
+
+.quartz .sq-mtn-peak-mid {
+  fill: oklch(89.5% 0.012 228);
+}
+
+.quartz .sq-mtn-peak-shade {
+  fill: oklch(73.5% 0.024 232);
+}
+
+.quartz .sq-mtn-peak-deep {
+  fill: oklch(64.5% 0.026 234);
+}
+
+.quartz .sq-mtn-ridge-line {
+  fill: none;
+  stroke: oklch(46% 0.022 232 / 0.16);
+  stroke-width: 1;
+}
+
+.quartz .sq-mtn-slope-far {
+  fill: oklch(76.5% 0.032 184);
+}
+
+.quartz .sq-mtn-slope-mid {
+  fill: oklch(67.5% 0.042 178);
+}
+
+.quartz .sq-mtn-slope-highlight {
+  fill: oklch(73% 0.04 174);
+}
+
+.quartz .sq-mtn-slope-near {
+  fill: oklch(56.5% 0.04 182);
+}
+
+.quartz .sq-mtn-pine {
+  fill: oklch(44.5% 0.034 188);
+}
+
+/* Floating 2-pane Sidequest desktop window */
+.quartz .sq-showcase-window {
+  position: relative;
+  z-index: 2;
+  max-width: 920px;
+  margin-inline: auto;
+  overflow: hidden;
+  border: 1px solid var(--line-frame);
+  border-radius: var(--radius-frame);
+  background-color: var(--surface-page);
+  box-shadow:
+    var(--elev-overlay),
+    0 22px 48px -18px oklch(var(--ink-c) / 0.26);
+}
+
+.quartz .sq-win-dots {
+  width: 42px;
+  height: 10px;
+  flex-shrink: 0;
+}
+
+.quartz .sq-win-dot-1 {
+  fill: oklch(var(--ink-c) / 0.24);
+}
+
+.quartz .sq-win-dot-2 {
+  fill: oklch(var(--ink-c) / 0.17);
+}
+
+.quartz .sq-win-dot-3 {
+  fill: oklch(var(--ink-c) / 0.12);
+}
+
+.quartz .sq-window-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 768px) {
+  .quartz .sq-window-grid {
+    grid-template-columns: 36% 64%;
+    min-height: 368px;
+  }
+}
+
+.quartz .sq-window-left {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line-row);
+}
+
+@media (min-width: 768px) {
+  .quartz .sq-window-left {
+    border-right: 1px solid var(--line-row);
+    border-bottom: 0;
+  }
+}
+
+.quartz .sq-window-right {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.quartz .sq-prompt-bar {
+  border: 1px solid var(--line-frame);
+  border-radius: var(--radius-soft);
+  background-color: var(--surface-page);
+  transition: border-color var(--dur-fast) var(--ease-step);
+}
+
+.quartz .sq-prompt-bar:focus-within {
+  border-color: #2563eb;
+}
+
+.quartz .sq-prompt-bar .sq-prompt-input {
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 24px;
+  padding: 0;
+  border: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  font: var(--type-body-sm);
+  color: var(--text-1);
+  outline: none !important;
+}
+
+.quartz .sq-prompt-input::placeholder {
+  color: var(--text-3);
+}
+
+/* Source ecosystem brand strip */
+.quartz .sq-source-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  opacity: 0.88;
+  transition: color var(--dur-fast) var(--ease-step), opacity var(--dur-fast) var(--ease-step);
+}
+
+@media (hover: hover) {
+  .quartz .sq-source-logo:hover {
+    color: var(--text-1);
+    opacity: 1;
+  }
+}
+
+.quartz .sq-source-mark {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}

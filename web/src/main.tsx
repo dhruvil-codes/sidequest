@@ -7,6 +7,8 @@ import '@/lib/transitions/ui-generation.css';
 import '@/lib/transitions/text-image-generation.css';
 import './styles/motion.css';
 import './styles/transitions-bridge.css';
+import './styles/hero-editorial.css';
+import './styles/landing-showcase.css';
 import { App } from './App';
 
 createRoot(document.getElementById('root')!).render(
