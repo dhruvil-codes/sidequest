@@ -9,13 +9,20 @@ import type {
   OpportunityDetailDTO,
   OpportunityDetailResponseDTO,
   PreferencesDTO,
+  PrepareOAuthResponseDTO,
   PrepBriefResponseDTO,
   ScanStatusDTO,
   SettingsResponseDTO,
   SetupScanRequest,
+  SourceKind,
   UpdateOpportunityRequest,
   UpdateProfileRequest,
   UsageDTO,
+  WorkspaceChatRequest,
+  WorkspaceChatResponseDTO,
+  WorkspaceScanEventDTO,
+  WorkspaceScanRequest,
+  WorkspaceStateResponseDTO,
 } from '../../../shared/types';
 
 export class ApiClientError extends Error {
@@ -86,8 +93,162 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   return payload as T;
 }
 
+export function detectSourceKindFromUrl(rawUrl: string): SourceKind {
+  const trimmed = rawUrl.trim().toLowerCase();
+  if (!trimmed) return 'other';
+  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const host = new URL(withScheme).hostname.replace(/^www\./, '');
+    if (host === 'github.com' || host.endsWith('.github.io')) return 'github';
+    if (host === 'x.com' || host === 'twitter.com') return 'x';
+    if (host === 'linkedin.com' || host.endsWith('.linkedin.com')) return 'linkedin';
+    if (/\.(ai|app|cloud|co|io|so)$/.test(host)) return 'startup';
+    return 'portfolio';
+  } catch {
+    return 'other';
+  }
+}
+
+export const SOURCE_KIND_LABELS: Record<SourceKind, string> = {
+  github: 'GitHub',
+  x: 'X',
+  linkedin: 'LinkedIn',
+  portfolio: 'Portfolio',
+  startup: 'Startup',
+  other: 'Link',
+};
+
 export function fetchMe(): Promise<MeResponseDTO> {
   return apiRequest<MeResponseDTO>('/api/me');
+}
+
+export function prepareContextOAuth(urls: string[]): Promise<PrepareOAuthResponseDTO> {
+  return apiRequest<PrepareOAuthResponseDTO>('/auth/context/prepare', {
+    method: 'POST',
+    body: JSON.stringify({ urls }),
+  });
+}
+
+export function fetchWorkspaceState(): Promise<WorkspaceStateResponseDTO> {
+  return apiRequest<WorkspaceStateResponseDTO>('/api/workspace');
+}
+
+export function startWorkspaceScan(
+  body: Partial<WorkspaceScanRequest> = {}
+): Promise<{ status: string; scanId: string; scan: ScanStatusDTO; state?: WorkspaceStateResponseDTO }> {
+  return apiRequest<{
+    status: string;
+    scanId: string;
+    scan: ScanStatusDTO;
+    state?: WorkspaceStateResponseDTO;
+  }>('/api/workspace/scan', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+export function sendWorkspaceChat(
+  body: WorkspaceChatRequest
+): Promise<WorkspaceChatResponseDTO> {
+  return apiRequest<WorkspaceChatResponseDTO>('/api/workspace/chat', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+/**
+ * Streams live WorkspaceScanEventDTO events over SSE.
+ * Uses GET /api/workspace/scan/stream?autostart=1 for autostart or attach,
+ * or POST /api/workspace/scan/stream when passing explicit urls/mode.
+ */
+export async function streamWorkspaceScan(options: {
+  method?: 'GET' | 'POST';
+  autostart?: boolean;
+  body?: Partial<WorkspaceScanRequest>;
+  signal?: AbortSignal;
+  onEvent: (event: WorkspaceScanEventDTO) => void;
+}): Promise<void> {
+  const method = options.method ?? 'GET';
+  const url =
+    method === 'GET' && options.autostart
+      ? '/api/workspace/scan/stream?autostart=1'
+      : '/api/workspace/scan/stream';
+
+  const headers = new Headers({ Accept: 'text/event-stream' });
+  if (method === 'POST') {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  const response = await fetch(url, {
+    method,
+    credentials: 'include',
+    headers,
+    body: method === 'POST' ? JSON.stringify(options.body ?? {}) : undefined,
+    signal: options.signal,
+  });
+
+  if (!response.ok) {
+    let payload: unknown = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    const err = (payload as Partial<ApiErrorBody> | null)?.error;
+    throw new ApiClientError(
+      response.status,
+      err?.code || 'STREAM_FAILED',
+      err?.message || `Scan stream failed with status ${response.status}.`,
+      {
+        needsReconnect: err?.needsReconnect,
+        lowCredits: err?.lowCredits,
+        details: err?.details,
+      }
+    );
+  }
+
+  const reader = response.body?.getReader();
+  if (!reader) return;
+
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  const flushChunk = (rawBlock: string) => {
+    const lines = rawBlock.split('\n');
+    const dataLines: string[] = [];
+    for (const line of lines) {
+      if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trimStart());
+      }
+    }
+    if (dataLines.length === 0) return;
+    try {
+      const parsed = JSON.parse(dataLines.join('\n')) as WorkspaceScanEventDTO;
+      options.onEvent(parsed);
+    } catch {
+      // Ignore malformed SSE comment/keepalive chunk
+    }
+  };
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let sepIndex = buffer.indexOf('\n\n');
+      while (sepIndex !== -1) {
+        const block = buffer.slice(0, sepIndex).replace(/\r/g, '');
+        buffer = buffer.slice(sepIndex + 2);
+        if (block.trim()) flushChunk(block);
+        sepIndex = buffer.indexOf('\n\n');
+      }
+    }
+    if (buffer.trim()) {
+      flushChunk(buffer.replace(/\r/g, ''));
+    }
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 export function startSetupScan(

@@ -12,13 +12,16 @@ const EXPIRED_OR_CLOSED_TITLES = [
   'Undated Ambiguous Builder Program',
 ];
 
-async function waitForStableLayout(page: Page): Promise<void> {
+async function waitForStableLayout(page: Page, extraMs = 200): Promise<void> {
   await page.evaluate(async () => {
     if (document.fonts && document.fonts.ready) {
       await document.fonts.ready;
     }
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   });
+  if (extraMs > 0) {
+    await page.waitForTimeout(extraMs);
+  }
 }
 
 async function assertNoHorizontalOverflow(page: Page, routeLabel: string): Promise<void> {
@@ -33,38 +36,10 @@ async function assertNoHorizontalOverflow(page: Page, routeLabel: string): Promi
   ).toBeLessThanOrEqual(metrics.innerWidth);
 }
 
-async function captureIfEnabled(
-  page: Page,
-  filename: string,
-  options?: { fullPage?: boolean }
-): Promise<void> {
-  if (!CAPTURE_DIR) return;
+function ensureCaptureDir(): string | null {
+  if (!CAPTURE_DIR) return null;
   fs.mkdirSync(CAPTURE_DIR, { recursive: true });
-  await waitForStableLayout(page);
-  await page.screenshot({
-    path: path.join(CAPTURE_DIR, filename),
-    fullPage: options?.fullPage ?? true,
-  });
-}
-
-async function checkResponsiveAndCapture(
-  page: Page,
-  routeLabel: string,
-  capturePrefix: string,
-  options?: { desktopFullPage?: boolean }
-): Promise<void> {
-  await page.setViewportSize(DESKTOP_VIEWPORT);
-  await assertNoHorizontalOverflow(page, `${routeLabel} [desktop 1440x900]`);
-  await captureIfEnabled(page, `${capturePrefix}-desktop.png`, {
-    fullPage: options?.desktopFullPage ?? true,
-  });
-
-  await page.setViewportSize(MOBILE_VIEWPORT);
-  await assertNoHorizontalOverflow(page, `${routeLabel} [mobile 390x844]`);
-  await captureIfEnabled(page, `${capturePrefix}-mobile.png`, { fullPage: true });
-
-  await page.setViewportSize(DESKTOP_VIEWPORT);
-  await waitForStableLayout(page);
+  return CAPTURE_DIR;
 }
 
 function parseCreditsFromPill(text: string): number {
@@ -75,25 +50,17 @@ function parseCreditsFromPill(text: string): number {
   return Number(match[1]);
 }
 
-test.describe('Sidequest (88+ Edition) Full E2E Verification', () => {
-  test('all 6 journeys, strict deadline gate, persisted Deep Prep Brief, low-credit guard, settings, disconnect, and responsive checks', async ({
+test.describe('Sidequest Full E2E Verification (Restored Hero + Multi-Section Landing + Conversational Workspace)', () => {
+  test('Hero, Devin 01/02/03 flow, 6-card Animated-SVG Bento, Credits -> OAuth -> SSE scan -> SVG Graph -> In-thread Deep Prep -> Chat filter & URL add -> Drawers & legacy redirects', async ({
     page,
-    context,
   }) => {
-    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-
     const consoleErrors: string[] = [];
     const pageErrors: string[] = [];
-    const serverErrors: string[] = [];
-    let allowExpectedSsrf400Console = false;
+    const unexpectedHttpErrors: string[] = [];
 
     page.on('console', (msg) => {
       if (msg.type() === 'error') {
-        const txt = msg.text();
-        if (allowExpectedSsrf400Console && txt.includes('status of 400')) {
-          return;
-        }
-        consoleErrors.push(txt);
+        consoleErrors.push(msg.text());
       }
     });
 
@@ -102,347 +69,469 @@ test.describe('Sidequest (88+ Edition) Full E2E Verification', () => {
     });
 
     page.on('response', (res) => {
-      if (res.status() >= 500) {
-        serverErrors.push(`${res.status()} ${res.request().method()} ${res.url()}`);
+      if (res.status() >= 400) {
+        unexpectedHttpErrors.push(`${res.status()} ${res.request().method()} ${res.url()}`);
       }
     });
 
     await page.setViewportSize(DESKTOP_VIEWPORT);
 
     // =========================================================================
-    // 1. LANDING (/)
+    // 1. LANDING PAGE (/): Confirmed Hero, Brand, Fonts, Blue CTAs & Sections
     // =========================================================================
-    await page.goto('/');
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await waitForStableLayout(page, 400);
+
     await expect(
       page.getByText('Free forever using your own Context.dev credits.')
     ).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
     await expect(
-      page.getByRole('heading', { level: 1, name: /Grants, credits, and hackathons/i })
+      page.getByRole('heading', {
+        level: 1,
+        name: /Grants, credits, and hackathons\s+matched to what you build/i,
+      })
     ).toBeVisible();
-    await expect(page.getByText('matched to what you build')).toBeVisible();
-    await expect(page.getByTestId('hero-primary-cta')).toContainText('Connect with Context.dev');
 
-    // Capture Landing desktop + mobile & check 0px overflow
-    await checkResponsiveAndCapture(page, '/', 'sidequest-landing');
+    const landingAudit = await page.evaluate(async () => {
+      await document.fonts.ready;
+      const loadedFonts = Array.from(document.fonts)
+        .filter((f) => f.status === 'loaded')
+        .map((f) => f.family);
 
-    // Interactive Hero Showcase tabs: For You -> Saved -> Applied
+      const h1 = document.querySelector('h1');
+      const h1Style = h1 ? getComputedStyle(h1) : null;
+      const bodyStyle = getComputedStyle(document.body);
+
+      const brandSvg = document.querySelector('header svg[aria-label="sidequest"]');
+      const brandRect = brandSvg ? brandSvg.getBoundingClientRect() : null;
+      const brandViewBox = brandSvg ? brandSvg.getAttribute('viewBox') : null;
+
+      const heroCta = document.querySelector('[data-testid="hero-primary-cta"]');
+      const heroCtaStyle = heroCta ? getComputedStyle(heroCta) : null;
+      const heroCtaHasMark = Boolean(
+        heroCta?.querySelector('svg[viewBox="0 0 772.32 531.2"]')
+      );
+
+      const navSignin = document.querySelector('[data-testid="nav-signin-cta"]');
+      const navSigninStyle = navSignin ? getComputedStyle(navSignin) : null;
+      const navSigninHasMark = Boolean(
+        navSignin?.querySelector('svg[viewBox="0 0 772.32 531.2"]')
+      );
+
+      const closingCta = document.querySelector('[data-testid="closing-primary-cta"]');
+      const closingCtaStyle = closingCta ? getComputedStyle(closingCta) : null;
+      const closingCtaHasMark = Boolean(
+        closingCta?.querySelector('svg[viewBox="0 0 772.32 531.2"]')
+      );
+
+      const devinSection = document.querySelector('#how-it-works');
+      const devinSvgCount = devinSection ? devinSection.querySelectorAll('svg').length : 0;
+
+      const bentoSection = document.querySelector('#sources');
+      const bentoCards = bentoSection
+        ? Array.from(bentoSection.querySelectorAll('[data-testid^="bento-card-"]'))
+        : [];
+      const bentoCardsWithInlineSvg = bentoCards.filter(
+        (card) => card.querySelectorAll('svg').length > 0
+      ).length;
+
+      const creditsSection = document.querySelector('#credits');
+      const creditsHasMark = Boolean(
+        creditsSection?.querySelector('svg[viewBox="0 0 772.32 531.2"]')
+      );
+
+      return {
+        loadedFonts: [...new Set(loadedFonts)],
+        bodyFont: bodyStyle.fontFamily,
+        h1Font: h1Style?.fontFamily ?? '',
+        h1FontSize: h1Style?.fontSize ?? '',
+        h1FontWeight: h1Style?.fontWeight ?? '',
+        brandVisible: Boolean(brandRect && brandRect.width > 50 && brandRect.height > 10),
+        brandViewBox,
+        heroCtaBg: heroCtaStyle?.backgroundColor ?? null,
+        heroCtaHasMark,
+        navSigninBg: navSigninStyle?.backgroundColor ?? null,
+        navSigninHasMark,
+        closingCtaBg: closingCtaStyle?.backgroundColor ?? null,
+        closingCtaHasMark,
+        devinSvgCount,
+        bentoCardCount: bentoCards.length,
+        bentoCardsWithInlineSvg,
+        creditsHasMark,
+      };
+    });
+
+    expect(landingAudit.brandVisible).toBe(true);
+    expect(landingAudit.brandViewBox).toBe('-3 -4 779 129');
+    expect(landingAudit.loadedFonts.some((f) => /geist/i.test(f))).toBe(true);
+    expect(landingAudit.bodyFont).toMatch(/geist/i);
+    expect(landingAudit.h1Font).toMatch(/geist/i);
+    expect(landingAudit.h1FontSize).toBe('56px');
+    expect(landingAudit.h1FontWeight).toBe('600');
+    expect(landingAudit.heroCtaBg).toBe('rgb(37, 99, 235)');
+    expect(landingAudit.heroCtaHasMark).toBe(true);
+    expect(landingAudit.navSigninBg).toBe('rgb(37, 99, 235)');
+    expect(landingAudit.navSigninHasMark).toBe(true);
+    expect(landingAudit.closingCtaBg).toBe('rgb(37, 99, 235)');
+    expect(landingAudit.closingCtaHasMark).toBe(true);
+    expect(landingAudit.devinSvgCount).toBeGreaterThanOrEqual(3);
+    expect(landingAudit.bentoCardCount).toBe(6);
+    expect(landingAudit.bentoCardsWithInlineSvg).toBe(6);
+    expect(landingAudit.creditsHasMark).toBe(true);
+
+    // Verify key landing sections are visible
+    await expect(page.getByTestId('landing-devin-flow')).toBeVisible();
+    await expect(page.getByTestId('landing-bento-grid')).toBeVisible();
+    await expect(page.getByTestId('landing-credits')).toBeVisible();
+
+    await assertNoHorizontalOverflow(page, '/ [desktop 1440x900]');
+
+    // Capture desktop visual review screenshots when E2E_CAPTURE_DIR is set
+    const captureDir = ensureCaptureDir();
+    if (captureDir) {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await waitForStableLayout(page, 400);
+      await page.screenshot({
+        path: path.join(captureDir, '01-hero-desktop-1440.png'),
+        fullPage: false,
+      });
+
+      const captureClippedBand = async (
+        startSelector: string,
+        endSelector: string,
+        filename: string,
+        viewportWidth: number
+      ) => {
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await waitForStableLayout(page, 150);
+        const box = await page.evaluate(
+          ({ startSel, endSel }) => {
+            const startEl = document.querySelector(startSel);
+            const endEl = document.querySelector(endSel);
+            if (!startEl || !endEl) return null;
+            const sRect = startEl.getBoundingClientRect();
+            const eRect = endEl.getBoundingClientRect();
+            return {
+              y: Math.max(0, Math.floor(sRect.top + window.scrollY)),
+              height: Math.ceil(eRect.bottom - sRect.top),
+            };
+          },
+          { startSel: startSelector, endSel: endSelector }
+        );
+        if (box && box.height > 0) {
+          await page.screenshot({
+            path: path.join(captureDir, filename),
+            fullPage: true,
+            clip: { x: 0, y: box.y, width: viewportWidth, height: box.height },
+          });
+        }
+      };
+
+      await captureClippedBand('#how-it-works', '#how-it-works', '02-devin-flow-desktop-1440.png', 1440);
+      await captureClippedBand('#sources', '#sources', '03-bento-grid-desktop-1440.png', 1440);
+      await captureClippedBand('#credits', 'footer', '04-credits-cta-desktop-1440.png', 1440);
+
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await waitForStableLayout(page, 200);
+      await page.screenshot({
+        path: path.join(captureDir, '05-landing-full-desktop-1440.png'),
+        fullPage: true,
+      });
+    }
+
+    // Mobile responsive check + mobile screenshots
+    await page.setViewportSize(MOBILE_VIEWPORT);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await assertNoHorizontalOverflow(page, '/ [mobile 390x844]');
+    if (captureDir) {
+      await page.screenshot({
+        path: path.join(captureDir, '06-landing-mobile-390.png'),
+        fullPage: false,
+      });
+      const mobileBentoBox = await page.evaluate(() => {
+        const el = document.querySelector('#sources');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { y: Math.max(0, Math.floor(r.top + window.scrollY)), height: Math.ceil(r.height) };
+      });
+      if (mobileBentoBox && mobileBentoBox.height > 0) {
+        await page.screenshot({
+          path: path.join(captureDir, '07-bento-mobile-390.png'),
+          fullPage: true,
+          clip: { x: 0, y: mobileBentoBox.y, width: 390, height: mobileBentoBox.height },
+        });
+      }
+    }
+
+    await page.setViewportSize(DESKTOP_VIEWPORT);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await waitForStableLayout(page);
+
+    // Interactive HeroShowcase tabs: Daily Feed -> Deep Prep -> Live Monitors -> Daily Feed
     const showcase = page.getByTestId('hero-showcase');
-    await expect(showcase.getByRole('tab', { name: 'For You' })).toHaveAttribute(
+    await expect(showcase.getByRole('tab', { name: 'Daily Feed' })).toHaveAttribute(
       'aria-selected',
       'true'
     );
-    await expect(showcase.getByText('Startup Cloud & Workers Credits')).toBeVisible();
+    await expect(showcase.getByText('Cloudflare Startup Credits')).toBeVisible();
 
-    await showcase.getByRole('tab', { name: 'Saved' }).click();
-    await expect(showcase.getByRole('tab', { name: 'Saved' })).toHaveAttribute(
+    await showcase.getByRole('tab', { name: 'Deep Prep' }).click();
+    await expect(showcase.getByRole('tab', { name: 'Deep Prep' })).toHaveAttribute(
       'aria-selected',
       'true'
     );
-    await expect(showcase.getByText('Closing soon')).toBeVisible();
-    await expect(showcase.getByText('6d left')).toBeVisible();
+    await expect(showcase.getByText('Deep Prep Brief')).toBeVisible();
+    await expect(showcase.getByText('Mozilla Builders', { exact: true })).toBeVisible();
 
-    await showcase.getByRole('tab', { name: 'Applied' }).click();
-    await expect(showcase.getByRole('tab', { name: 'Applied' })).toHaveAttribute(
+    await showcase.getByRole('tab', { name: 'Live Monitors' }).click();
+    await expect(showcase.getByRole('tab', { name: 'Live Monitors' })).toHaveAttribute(
       'aria-selected',
       'true'
     );
-    await expect(showcase.getByText('Active tracker')).toBeVisible();
-    await expect(showcase.getByText('Submitted', { exact: true })).toBeVisible();
+    await expect(showcase.getByText('Daily 07:00 UTC')).toBeVisible();
 
-    // Return to For You tab for clean state
-    await showcase.getByRole('tab', { name: 'For You' }).click();
+    await showcase.getByRole('tab', { name: 'Daily Feed' }).click();
+    await expect(showcase.getByRole('tab', { name: 'Daily Feed' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
 
-    // Daily Feed | Deep Prep feature bento toggle
-    await expect(page.getByRole('heading', { name: 'Verified daily matches' })).toBeVisible();
-    await page.getByRole('radio', { name: 'Deep Prep' }).click();
-    await expect(page.getByRole('heading', { name: '1-click Deep Prep Brief' })).toBeVisible();
-    await page.getByRole('radio', { name: 'Daily Feed' }).click();
-    await expect(page.getByRole('heading', { name: 'Verified daily matches' })).toBeVisible();
-
-    // OAuth decline flow -> ?declined=1 notice + dismiss
+    // OAuth decline flow shows dismissible auth notice
     await page.goto('/auth/context/start?simulate=decline');
     await expect(page).toHaveURL(/\/\?declined=1/);
     const authNotice = page.getByTestId('auth-notice');
     await expect(authNotice).toBeVisible();
-    await expect(authNotice).toContainText('Sign-in was canceled');
-    await authNotice.getByRole('button', { name: 'Dismiss' }).click();
+    await authNotice.getByRole('button', { name: /Dismiss/i }).click();
     await expect(authNotice).toBeHidden();
 
     // =========================================================================
-    // 2. OAUTH -> SETUP (/setup)
+    // 2. HERO SHOWCASE URL INPUT -> PREPARE -> DEMO OAUTH -> AUTOSTART SSE SCAN
     // =========================================================================
-    await page.getByTestId('hero-primary-cta').click();
-    await expect(page).toHaveURL(/\/setup$/);
-    const profileInput = page.locator('#profile-url');
-    await expect(profileInput).toBeVisible();
-
-    // Check responsive overflow & capture /setup
-    await checkResponsiveAndCapture(page, '/setup', 'sidequest-setup');
-
-    // Submit bare shorthand github.com/octocat
-    await profileInput.fill('github.com/octocat');
-    await expect(page.getByText('https://github.com/octocat')).toBeVisible();
-    await page.getByTestId('setup-submit-cta').click();
-
-    // Verify live 4-step progress view renders and navigates to /feed on completion
-    await expect(page.getByTestId('setup-progress')).toBeVisible();
-    await expect(page.getByTestId('setup-progress').locator('li')).toHaveCount(4);
-    await expect(page).toHaveURL(/\/feed/, { timeout: 20_000 });
-
-    // =========================================================================
-    // 3. DAILY FEED (/feed)
-    // =========================================================================
-    const cards = page.getByTestId('opportunity-card');
-    await expect(cards).toHaveCount(9);
-
-    // Strictly assert ZERO expired/closed/undated fixtures appear
-    const feedBodyText = await page.locator('main').innerText();
-    for (const forbidden of EXPIRED_OR_CLOSED_TITLES) {
-      expect(feedBodyText).not.toContain(forbidden);
-    }
-
-    // Check responsive overflow & capture /feed desktop + mobile
-    await checkResponsiveAndCapture(page, '/feed', 'sidequest-feed');
-
-    // Filter by category: Startup Credits -> Grants -> All
-    const filterGroup = page.getByRole('group', { name: 'Filter by category' });
-    await filterGroup.getByRole('button', { name: 'Startup Credits' }).click();
-    await expect(cards).toHaveCount(1);
-    await expect(cards.first()).toContainText('Cloudflare for Startups');
-
-    await filterGroup.getByRole('button', { name: 'Grants' }).click();
-    await expect(cards).toHaveCount(2);
-
-    await filterGroup.getByRole('button', { name: 'All' }).click();
-    await expect(cards).toHaveCount(9);
-
-    // Sort by Closing Soon -> soonest deadline (Agentic Web Builders Sprint, 6d) comes first
-    await page.getByRole('radio', { name: 'Closing Soon' }).click();
-    await expect(cards.first()).toContainText('Agentic Web Builders Sprint 2026');
-
-    // Save two cards (24d deadline first, then 6d deadline) and verify Saved tab sorts soonest first
-    const protocolCard = cards.filter({
-      hasText: 'Protocol Labs Open Dev Infrastructure Grant',
+    let sawAutostartUrl = false;
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame() && frame.url().includes('/workspace?autostart=1')) {
+        sawAutostartUrl = true;
+      }
     });
-    await protocolCard.getByRole('button', { name: 'Save' }).click();
-    await expect(protocolCard.getByRole('button', { name: 'Saved' })).toBeVisible();
 
-    const sprintCard = cards.filter({ hasText: 'Agentic Web Builders Sprint 2026' });
-    await sprintCard.getByRole('button', { name: 'Save' }).click();
-    await expect(sprintCard.getByRole('button', { name: 'Saved' })).toBeVisible();
+    const heroUrlInput = page.getByTestId('hero-url-input');
+    await heroUrlInput.fill('https://github.com/vercel');
+    await heroUrlInput.press('Enter');
 
-    // Hide a card and verify Undo toast restores it
-    const gitcoinCard = cards.filter({ hasText: 'Open Agent Eval Harness SDK Bounty' });
-    await gitcoinCard.getByRole('button', { name: /Hide/i }).click();
-    await expect(cards).toHaveCount(8);
-    const toast = page.locator('[data-slot="toast"]').filter({ hasText: 'Hidden' });
-    await expect(toast).toBeVisible();
-    await toast.getByRole('button', { name: 'Undo' }).click();
-    await expect(cards).toHaveCount(9);
-    await expect(
-      cards.filter({ hasText: 'Open Agent Eval Harness SDK Bounty' })
-    ).toHaveCount(1);
+    await expect(page).toHaveURL(/\/workspace/, { timeout: 15_000 });
+    if (page.url().includes('autostart=1')) {
+      sawAutostartUrl = true;
+    }
+    expect(sawAutostartUrl).toBe(true);
 
-    // Switch to Saved tab and verify sorting by soonest deadline (6d before 24d)
-    const desktopNav = page.getByRole('navigation', { name: 'Feed views', exact: true });
-    await desktopNav.getByRole('button', { name: /Saved/i }).click();
-    await expect(page).toHaveURL(/\/feed\?tab=saved/);
-    await expect(cards).toHaveCount(2);
-    await expect(cards.nth(0)).toContainText('Agentic Web Builders Sprint 2026');
-    await expect(cards.nth(1)).toContainText('Protocol Labs Open Dev Infrastructure Grant');
+    await expect(page.getByTestId('scan-reasoning-trace')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('scan-trace-summary')).toBeVisible({ timeout: 25_000 });
+    await expect(page.getByTestId('builder-identity-strip')).toBeVisible();
+    await expect(page.getByTestId('funding-timeline-strip')).toBeVisible();
+    await expect(page.getByTestId('builder-opportunity-graph')).toBeVisible();
+    await expect(page.getByTestId('builder-graph-svg')).toBeVisible();
+    await expect(page.getByTestId('opportunity-grid')).toBeVisible();
 
-    // Switch back to For You and click Refresh feed -> verify live update (+2 new matches = 11)
-    await desktopNav.getByRole('button', { name: /For You/i }).click();
-    await expect(cards).toHaveCount(9);
-    await page.getByTestId('refresh-feed-btn').click();
-    await expect(cards).toHaveCount(11, { timeout: 15_000 });
-    await expect(page.getByText('NLnet NGI0 Commons Open Web Grant')).toBeVisible();
-    await expect(page.getByText('Structured Tool-Use & Eval Open Bounty')).toBeVisible();
+    await waitForStableLayout(page, 1200);
 
-    // Confirm still ZERO expired/closed fixtures after refresh
-    const refreshedFeedText = await page.locator('main').innerText();
+    await expect(page.getByTestId('identity-source-github')).toBeVisible();
+    await expect(page.getByTestId('opportunity-grid-count')).toHaveText('9 verified');
+    await expect(page.locator('[data-testid^="opportunity-card-"]')).toHaveCount(9);
+
+    const workspaceText = await page.locator('main').innerText();
     for (const forbidden of EXPIRED_OR_CLOSED_TITLES) {
-      expect(refreshedFeedText).not.toContain(forbidden);
+      expect(workspaceText).not.toContain(forbidden);
     }
 
-    // =========================================================================
-    // 4. OPPORTUNITY DETAIL & DEEP PREP BRIEF (/opportunity/:id)
-    // =========================================================================
-    const mozillaCard = cards.filter({ hasText: 'Mozilla Builders Open AI Tooling Grant' });
-    await mozillaCard.getByRole('link', { name: 'Open brief' }).click();
-    await expect(page).toHaveURL(/\/opportunity\//);
+    await assertNoHorizontalOverflow(page, '/workspace [desktop 1440x900]');
 
-    // Verify snapshot + eligibility checklist indicators
-    await expect(
-      page.getByRole('heading', { level: 1, name: 'Mozilla Builders Open AI Tooling Grant' })
-    ).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Eligibility checklist' })).toBeVisible();
-    const eligibilityIndicators = page.locator('ul li span[aria-label="Met"], ul li span[aria-label="Check"]');
-    expect(await eligibilityIndicators.count()).toBeGreaterThanOrEqual(3);
+    // =========================================================================
+    // 3. INTERACTIVE SVG GRAPH + FILTERS + INLINE NODE ACTION DOCK
+    // =========================================================================
+    expect(await page.locator('[data-testid^="graph-node-"]').count()).toBeGreaterThanOrEqual(12);
+    expect(await page.locator('[data-opportunity-node]').count()).toBe(9);
 
-    // Record credits before generating Deep Prep Brief
+    const grantCategoryBtn = page.getByTestId('timeline-cat-grant');
+    await grantCategoryBtn.click();
+    await expect(page.getByTestId('opportunity-grid-count')).toHaveText('2 of 9 shown');
+    await expect(page.locator('[data-testid^="opportunity-card-"]')).toHaveCount(2);
+    await grantCategoryBtn.click();
+    await expect(page.getByTestId('opportunity-grid-count')).toHaveText('9 verified');
+
+    const urgentBucketBtn = page.getByTestId('timeline-bucket-urgent_7d');
+    await urgentBucketBtn.click();
+    await expect(page.getByTestId('opportunity-grid-count')).toHaveText('1 of 9 shown');
+    await urgentBucketBtn.click();
+    await expect(page.getByTestId('opportunity-grid-count')).toHaveText('9 verified');
+
+    const firstOppNode = page.locator('[data-opportunity-node]').first();
+    const selectedOppId = await firstOppNode.getAttribute('data-opportunity-node');
+    expect(selectedOppId).toBeTruthy();
+
+    await firstOppNode.click();
+    await expect(page.getByTestId('graph-node-action-dock')).toBeVisible();
+    await expect(page.getByTestId('graph-active-filter-chip')).toBeVisible();
+
+    const applyHref = await page.getByTestId('dock-apply-link').getAttribute('href');
+    expect(applyHref).toMatch(/^https:\/\//);
+    await expect(page.getByTestId('dock-save-button')).toBeVisible();
+    await expect(page.getByTestId('dock-apply-toggle')).toBeVisible();
+    await expect(page.getByTestId('dock-prep-in-chat')).toBeVisible();
+
+    // =========================================================================
+    // 4. IN-THREAD DEEP PREP BRIEF, CACHE & 390px WRAPPED PROOF-POINTS CHECK
+    // =========================================================================
     const creditPill = page.getByTestId('credit-pill');
-    await expect(creditPill).toBeVisible();
-    const creditsBefore = parseCreditsFromPill(await creditPill.innerText());
+    const creditsBeforePrep = parseCreditsFromPill(await creditPill.innerText());
 
-    // Generate Deep Prep Brief
-    await page.getByTestId('generate-prep-btn').click();
-    const prepContent = page.getByTestId('prep-brief-content');
-    await expect(prepContent).toBeVisible({ timeout: 15_000 });
-    await expect(prepContent.getByRole('heading', { name: '1. What they actually pick' })).toBeVisible();
-    await expect(prepContent.getByRole('heading', { name: '2. Your strongest angle' })).toBeVisible();
+    await page.getByTestId('dock-prep-in-chat').click();
+    await expect(page.getByTestId(`prep-confirm-card-${selectedOppId}`)).toBeVisible();
+    await page.getByTestId(`confirm-prep-btn-${selectedOppId}`).click();
+
+    const prepBrief = page.getByTestId(`in-thread-prep-brief-${selectedOppId}`);
+    await expect(prepBrief).toBeVisible({ timeout: 20_000 });
+    await expect(prepBrief.getByRole('heading', { name: '1. Fit analysis' })).toBeVisible();
+    await expect(prepBrief.getByRole('heading', { name: '2. Positioning strategy' })).toBeVisible();
     await expect(
-      prepContent.getByRole('heading', { name: /3\. Tailored pitch/i })
+      prepBrief.getByRole('heading', { name: /3\. Application outline/i })
     ).toBeVisible();
     await expect(
-      prepContent.getByRole('heading', { name: '4. Checklist & watchouts' })
+      prepBrief.getByRole('heading', { name: '4. Submission checklist' })
     ).toBeVisible();
 
-    // Confirm credit pill dropped by exactly 100
-    const creditsAfterGen = parseCreditsFromPill(await creditPill.innerText());
-    expect(creditsAfterGen).toBe(creditsBefore - 100);
+    const creditsAfterPrep = parseCreditsFromPill(await creditPill.innerText());
+    expect(creditsAfterPrep).toBe(creditsBeforePrep - 100);
 
-    // Dismiss transient toast so evidence screenshot has zero overlay obstruction
-    const briefToast = page.locator('[data-slot="toast"]').filter({ hasText: 'Deep Prep Brief' });
-    if (await briefToast.isVisible()) {
-      await briefToast.getByRole('button', { name: 'Dismiss' }).click();
-      await expect(briefToast).toBeHidden();
+    await page.setViewportSize(MOBILE_VIEWPORT);
+    await waitForStableLayout(page, 300);
+    await assertNoHorizontalOverflow(page, '/workspace with prep brief [mobile 390x844]');
+
+    const mobileProofPointAudit = await page.evaluate((oppId) => {
+      const brief = document.querySelector(`[data-testid="in-thread-prep-brief-${oppId}"]`);
+      if (!brief) return { found: false, itemCount: 0, maxOverflowPx: 999 };
+      const card = brief.querySelector('[data-slot="card"]') || brief.firstElementChild;
+      if (!card) return { found: false, itemCount: 0, maxOverflowPx: 999 };
+      const cardRect = card.getBoundingClientRect();
+
+      const positioningHeading = Array.from(brief.querySelectorAll('h4')).find((h) =>
+        /2\. Positioning strategy/i.test(h.textContent || '')
+      );
+      const section = positioningHeading?.parentElement;
+      const listItems = section ? Array.from(section.querySelectorAll('ul li')) : [];
+
+      let maxOverflowPx = 0;
+      for (const li of listItems) {
+        const liRect = li.getBoundingClientRect();
+        maxOverflowPx = Math.max(maxOverflowPx, Math.ceil(liRect.right - cardRect.right));
+        const textSpan = li.querySelector('span');
+        if (textSpan) {
+          const spanRect = textSpan.getBoundingClientRect();
+          maxOverflowPx = Math.max(maxOverflowPx, Math.ceil(spanRect.right - cardRect.right));
+          maxOverflowPx = Math.max(maxOverflowPx, textSpan.scrollWidth - textSpan.clientWidth);
+        }
+      }
+
+      return {
+        found: true,
+        itemCount: listItems.length,
+        maxOverflowPx,
+      };
+    }, selectedOppId);
+
+    expect(mobileProofPointAudit.found).toBe(true);
+    expect(mobileProofPointAudit.itemCount).toBeGreaterThanOrEqual(1);
+    expect(mobileProofPointAudit.maxOverflowPx).toBeLessThanOrEqual(0);
+
+    await page.setViewportSize(DESKTOP_VIEWPORT);
+    await waitForStableLayout(page);
+
+    // Re-trigger prep for same opportunity -> 0 additional credits (cached)
+    await page.getByTestId(`card-prep-${selectedOppId}`).click();
+    await waitForStableLayout(page, 1000);
+    expect(parseCreditsFromPill(await creditPill.innerText())).toBe(creditsAfterPrep);
+
+    // =========================================================================
+    // 5. CHAT FILTER CLEARING STALE GRAPH SELECTION + CHAT URL ADD_LINKS
+    // =========================================================================
+    await expect(page.getByTestId('graph-active-filter-chip')).toBeVisible();
+
+    const promptInput = page.getByTestId('workspace-prompt-input');
+    const promptSubmit = page.getByTestId('workspace-prompt-submit');
+
+    await promptInput.fill('Only grants above $25k');
+    await promptSubmit.click();
+
+    await expect(page.getByTestId('graph-active-filter-chip')).toHaveCount(0);
+    await expect(page.getByTestId('opportunity-grid-count')).toHaveText('2 of 9 shown');
+    await expect(page.locator('[data-testid^="opportunity-card-"]')).toHaveCount(2);
+
+    await promptInput.fill('Add https://linkedin.com/in/vercel-founder to my profile');
+    await expect(page.getByTestId('prompt-url-detected')).toBeVisible();
+    await promptSubmit.click();
+    await expect(page.getByTestId('identity-source-linkedin')).toBeVisible({ timeout: 20_000 });
+
+    const clearAllBtn = page
+      .getByTestId('active-filter-bar')
+      .getByRole('button', { name: /clear/i });
+    if ((await clearAllBtn.count()) > 0) {
+      await clearAllBtn.first().click();
     }
 
-    // Check responsive overflow & capture /opportunity/:id with generated Deep Prep Brief
-    await checkResponsiveAndCapture(page, '/opportunity/:id', 'sidequest-prep');
+    // =========================================================================
+    // 6. GRID ACTIONS, DRAWERS, MOBILE WORKSPACE & LEGACY REDIRECTS
+    // =========================================================================
+    const firstCard = page.locator('[data-testid^="opportunity-card-"]').first();
+    const firstCardTestId = await firstCard.getAttribute('data-testid');
+    expect(firstCardTestId).toBeTruthy();
+    const firstCardOppId = firstCardTestId!.replace('opportunity-card-', '');
 
-    // Reload page -> brief persists with 0 extra credits spent
-    await page.reload();
-    await expect(page.getByTestId('prep-brief-content')).toBeVisible();
-    const creditsAfterReload = parseCreditsFromPill(await creditPill.innerText());
-    expect(creditsAfterReload).toBe(creditsAfterGen);
+    await page.getByTestId(`card-save-${firstCardOppId}`).click();
+    await page.getByTestId(`card-applied-${firstCardOppId}`).click();
 
-    // Copy full brief
-    await page.getByTestId('copy-brief-btn').click();
-    await expect(page.getByTestId('copy-brief-btn')).toContainText('Copied');
-    const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
-    expect(clipboardText).toContain('Mozilla Builders Open AI Tooling Grant');
+    await page.getByTestId('open-saved-drawer').click();
+    await expect(page.getByTestId('saved-applied-drawer')).toBeVisible();
+    await expect(page.getByTestId(`drawer-opp-${firstCardOppId}`)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('saved-applied-drawer')).toBeHidden();
 
-    // Mark as Applied -> switch status to Submitted -> verify under Applied tab
-    await page.getByTestId('mark-applied-btn').click();
-    const detailStatus = page.getByTestId('detail-status-select');
-    await expect(detailStatus).toBeVisible();
-    await detailStatus.selectOption('submitted');
-    await expect(detailStatus).toHaveValue('submitted');
+    await page.getByTestId('open-monitors-drawer').click();
+    await expect(page.getByTestId('monitors-account-drawer')).toBeVisible();
+    await expect(page.getByTestId('drawer-rescan-button')).toBeVisible();
+    await expect(page.getByTestId('custom-monitor-url-input')).toBeVisible();
+    await expect(page.getByTestId('add-monitor-button')).toBeVisible();
+    await expect(page.getByTestId('drawer-disconnect-button')).toBeVisible();
+    expect(await page.locator('[data-testid^="monitor-row-"]').count()).toBeGreaterThanOrEqual(1);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('monitors-account-drawer')).toBeHidden();
 
-    await page.goto('/feed?tab=applied');
-    const appliedRows = page.getByTestId('applied-row');
-    await expect(appliedRows).toHaveCount(1);
-    await expect(appliedRows.first()).toContainText('Mozilla Builders Open AI Tooling Grant');
-    await expect(appliedRows.first().locator('select')).toHaveValue('submitted');
+    await page.setViewportSize(MOBILE_VIEWPORT);
+    await expect(page.getByTestId('builder-graph-mobile')).toBeVisible();
+    await expect(page.getByTestId('builder-graph-svg')).toBeHidden();
+    await assertNoHorizontalOverflow(page, '/workspace [mobile 390x844]');
+    await page.setViewportSize(DESKTOP_VIEWPORT);
 
-    // Low-credit guard on another un-prepped opportunity (set credits to 50 via POST /api/demo/credits)
-    await page.goto('/feed?tab=for_you');
-    await cards
-      .filter({ hasText: 'Agentic Web Builders Sprint 2026' })
-      .getByRole('link', { name: 'Open brief' })
-      .click();
-    await expect(page).toHaveURL(/\/opportunity\//);
-    await expect(page.getByTestId('generate-prep-btn')).toBeEnabled();
+    await page.goto('/feed', { waitUntil: 'networkidle' });
+    await expect(page).toHaveURL(/\/workspace$/);
 
-    const demoCreditRes = await page.evaluate(async () => {
-      const res = await fetch('/api/demo/credits', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ creditsRemaining: 50 }),
-      });
-      return { status: res.status, body: await res.json() };
-    });
-    expect(demoCreditRes.status).toBe(200);
+    await page.goto('/setup', { waitUntil: 'networkidle' });
+    await expect(page).toHaveURL(/\/workspace$/);
 
-    await page.reload();
-    await expect(creditPill).toContainText('50 credits left');
-    await expect(creditPill).toHaveAttribute('data-low-credits', 'true');
-    const lowGuard = page.getByTestId('low-credit-guard');
-    await expect(lowGuard).toBeVisible();
-    await expect(
-      lowGuard.locator('a[href="https://www.context.dev/settings/billing"]')
-    ).toBeVisible();
-    await expect(page.getByTestId('generate-prep-btn')).toBeDisabled();
+    await page.goto('/settings', { waitUntil: 'networkidle' });
+    await expect(page).toHaveURL(/\/workspace\?drawer=monitors/);
+    await expect(page.getByTestId('monitors-account-drawer')).toBeVisible();
+
+    await page.goto(`/opportunity/${firstCardOppId}`, { waitUntil: 'networkidle' });
+    await expect(page).toHaveURL(new RegExp(`/workspace\\?focus=${firstCardOppId}`));
+    await expect(page.getByTestId('graph-node-action-dock')).toBeVisible();
 
     // =========================================================================
-    // 5. SETTINGS (/settings)
-    // =========================================================================
-    await page.goto('/settings');
-    await expect(
-      page.getByRole('heading', { level: 1, name: /Workspace settings/i })
-    ).toBeVisible();
-
-    // Check responsive overflow & capture /settings
-    await checkResponsiveAndCapture(page, '/settings', 'sidequest-settings');
-
-    // Add & remove a skill tag + save preferences
-    await page.getByTestId('skills-input').fill('Zig');
-    await page.getByTestId('skills-add-btn').click();
-    await expect(page.getByTestId('skills-tag').filter({ hasText: 'Zig' })).toHaveCount(1);
-    await page.getByRole('button', { name: 'Remove Zig' }).click();
-    await expect(page.getByTestId('skills-tag').filter({ hasText: 'Zig' })).toHaveCount(0);
-
-    await page.getByTestId('save-preferences-btn').click();
-    await expect(
-      page.locator('[data-slot="toast"]').filter({ hasText: 'Preferences saved' })
-    ).toContainText('Preferences saved');
-
-    // Toggle a daily monitor Off -> On
-    const firstMonitor = page.getByTestId('monitor-item').first();
-    const firstSwitch = firstMonitor.getByRole('switch');
-    await expect(firstSwitch).toHaveAttribute('aria-checked', 'true');
-    await firstSwitch.click();
-    await expect(firstSwitch).toHaveAttribute('aria-checked', 'false');
-    await expect(firstMonitor).toContainText('Paused');
-    await firstSwitch.click();
-    await expect(firstSwitch).toHaveAttribute('aria-checked', 'true');
-    await expect(firstMonitor).toContainText('Active');
-
-    // Test invalid SSRF watchlist URL (http://127.0.0.1) inline error
-    allowExpectedSsrf400Console = true;
-    await page.getByTestId('watchlist-url-input').fill('http://127.0.0.1');
-    await page.getByTestId('add-monitor-btn').click();
-    await expect(page.getByTestId('monitor-error')).toBeVisible();
-    await expect(page.getByTestId('monitor-error')).toContainText(/https:\/\//i);
-    allowExpectedSsrf400Console = false;
-
-    // Add & delete a valid HTTPS custom watchlist URL
-    const initialMonitorCount = await page.getByTestId('monitor-item').count();
-    await page.getByTestId('watchlist-url-input').fill('https://grants.example.org/open-calls');
-    await page.getByLabel('Custom watchlist label').fill('Example Open Grants');
-    await page.getByTestId('add-monitor-btn').click();
-    await expect(page.getByTestId('monitor-item')).toHaveCount(initialMonitorCount + 1);
-    await expect(page.getByTestId('monitors-list')).toContainText('Example Open Grants');
-
-    await page.getByRole('button', { name: 'Delete Example Open Grants' }).click();
-    await expect(page.getByTestId('monitor-item')).toHaveCount(initialMonitorCount);
-    await expect(page.getByTestId('monitors-list')).not.toContainText('Example Open Grants');
-
-    // Verify live credit usage bar
-    await expect(page.getByText('50 credits remaining')).toBeVisible();
-    await expect(page.getByText('950 of 1,000 credits used this billing cycle')).toBeVisible();
-
-    // Disconnect Context.dev (2-step confirmation) -> redirects to / and /api/me is unauthenticated
-    await page.getByTestId('disconnect-btn').click();
-    await expect(page.getByTestId('confirm-disconnect-btn')).toBeVisible();
-    await page.getByTestId('confirm-disconnect-btn').click();
-    await expect(page).toHaveURL(/\/$/);
-
-    const meAfterDisconnect = await page.evaluate(async () => {
-      const res = await fetch('/api/me');
-      return { status: res.status, body: await res.json() };
-    });
-    expect(meAfterDisconnect.status).toBe(200);
-    expect(meAfterDisconnect.body.authenticated).toBe(false);
-
-    // =========================================================================
-    // 6. FINAL ERROR INVARIANTS
+    // 7. STRICT ERROR INVARIANTS
     // =========================================================================
     expect(consoleErrors, `Unexpected console errors: ${consoleErrors.join('; ')}`).toEqual([]);
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join('; ')}`).toEqual([]);
-    expect(serverErrors, `5xx server responses: ${serverErrors.join('; ')}`).toEqual([]);
+    expect(
+      unexpectedHttpErrors,
+      `Unexpected HTTP 4xx/5xx responses: ${unexpectedHttpErrors.join('; ')}`
+    ).toEqual([]);
   });
 });

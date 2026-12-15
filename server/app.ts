@@ -22,6 +22,7 @@ import { createMeRouter } from './routes/me.js';
 import { createOpportunitiesRouter } from './routes/opportunities.js';
 import { createSettingsRouter } from './routes/settings.js';
 import { createSetupRouter } from './routes/setup.js';
+import { createWorkspaceRouter } from './routes/workspace.js';
 import {
   createCsrfOriginMiddleware,
   errorHandlerMiddleware,
@@ -130,6 +131,14 @@ export function createApp(options: CreateAppOptions = {}): SidequestAppContext {
       database,
       contextClient,
       discoveryService,
+    })
+  );
+  app.use(
+    createWorkspaceRouter({
+      database,
+      contextClient,
+      discoveryService,
+      prepService,
     })
   );
 

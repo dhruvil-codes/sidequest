@@ -162,7 +162,7 @@ describe('Auth, PKCE, AES-256-GCM Vault, Mutex & Security Middleware', () => {
       // Complete legitimate login first
       const startRes = await agent.get('/auth/context/start').expect(302);
       const cbRes = await agent.get(startRes.headers.location).expect(302);
-      expect(cbRes.headers.location).toBe('/setup');
+      expect(cbRes.headers.location).toBe('/workspace');
 
       // Start a second OAuth attempt (e.g. reconnect) so pending state exists on this session
       await agent.get('/auth/context/start').expect(302);
@@ -408,6 +408,163 @@ describe('Auth, PKCE, AES-256-GCM Vault, Mutex & Security Middleware', () => {
       expect(kept?.saved).toBe(1);
     } finally {
       db.close();
+    }
+  });
+
+  it('validates SSRF rules on POST /auth/context/prepare and atomically hands off pending URLs across OAuth session rotation', async () => {
+    const ctx = createApp({ config: makeTestConfig() });
+    const agent = request.agent(ctx.app);
+
+    try {
+      // Reject private/loopback/insecure/file/metadata URLs
+      const badUrls = [
+        'http://github.com/maya-chen',
+        'https://localhost/admin',
+        'https://127.0.0.1:8080/secret',
+        'https://169.254.169.254/latest/meta-data',
+        'file:///etc/passwd',
+        'not a valid url',
+      ];
+      for (const bad of badUrls) {
+        const res = await agent
+          .post('/auth/context/prepare')
+          .set('Origin', TEST_ORIGIN)
+          .send({ urls: [bad] })
+          .expect(400);
+        expect(res.body.error.code).toBe('INVALID_URL');
+      }
+
+      // Reject > 5 URLs
+      const tooMany = await agent
+        .post('/auth/context/prepare')
+        .set('Origin', TEST_ORIGIN)
+        .send({
+          urls: [
+            'github.com/a',
+            'github.com/b',
+            'github.com/c',
+            'github.com/d',
+            'github.com/e',
+            'github.com/f',
+          ],
+        })
+        .expect(400);
+      expect(tooMany.body.error.code).toBe('VALIDATION_ERROR');
+
+      // Accept valid multi-URL submission (deduping duplicates)
+      const prepRes = await agent
+        .post('/auth/context/prepare')
+        .set('Origin', TEST_ORIGIN)
+        .send({
+          urls: [
+            'github.com/maya-chen',
+            'https://x.com/mayabuilds',
+            'https://github.com/maya-chen/?utm_source=hero',
+          ],
+        })
+        .expect(200);
+
+      expect(prepRes.body.ok).toBe(true);
+      expect(prepRes.body.alreadyAuthenticated).toBe(false);
+      expect(prepRes.body.redirectTo).toBe('/auth/context/start');
+      expect(prepRes.body.urls).toEqual([
+        'https://github.com/maya-chen',
+        'https://x.com/mayabuilds',
+      ]);
+
+      const preAuthCookie = prepRes.headers['set-cookie']?.[0] || '';
+      expect(preAuthCookie).toContain('sq_sid=');
+
+      // OAuth start -> callback rotates session AND transfers pending_urls_json -> accounts.pending_scan_urls_json
+      const startRes = await agent.get('/auth/context/start').expect(302);
+      const cbRes = await agent.get(startRes.headers.location).expect(302);
+      expect(cbRes.headers.location).toBe('/workspace?autostart=1');
+
+      const postAuthCookie = cbRes.headers['set-cookie']?.[0] || '';
+      expect(postAuthCookie).not.toBe(preAuthCookie);
+
+      const me = await agent.get('/api/me').expect(200);
+      const uid = me.body.account.uid as string;
+      expect(ctx.database.getAccountPendingScanUrls(uid)).toEqual([
+        'https://github.com/maya-chen',
+        'https://x.com/mayabuilds',
+      ]);
+
+      // Already-authenticated prepare skips OAuth and updates pending_scan_urls_json directly
+      const prepAuthed = await agent
+        .post('/auth/context/prepare')
+        .set('Origin', TEST_ORIGIN)
+        .send({ urls: ['https://linkedin.com/in/maya-chen'] })
+        .expect(200);
+
+      expect(prepAuthed.body.alreadyAuthenticated).toBe(true);
+      expect(prepAuthed.body.redirectTo).toBe('/workspace?autostart=1');
+      expect(ctx.database.getAccountPendingScanUrls(uid)).toEqual([
+        'https://linkedin.com/in/maya-chen',
+      ]);
+    } finally {
+      ctx.database.close();
+    }
+  });
+
+  it('preserves pending_urls_json across external Context.dev OAuth authorize -> callback PKCE exchange', async () => {
+    const mockProvider: OAuthProvider = {
+      async exchangeAuthorizationCode({ code, codeVerifier }) {
+        expect(code).toBe('ext_code_42');
+        expect(codeVerifier.length).toBeGreaterThanOrEqual(43);
+        return {
+          access_token: 'at_ext_1',
+          refresh_token: 'rt_ext_1',
+          expires_in: 3600,
+          organization_id: 'org_ext',
+          organization_name: 'External Workspace',
+          user: { id: 'usr_ext', email: 'ext@sidequest.dev', name: 'Ext Builder' },
+        };
+      },
+      async refreshAccessToken() {
+        throw new Error('unused');
+      },
+      async revokeToken() {},
+    };
+
+    const ctx = createApp({
+      config: makeTestConfig({
+        CONTEXT_CLIENT_ID: 'cid_ext',
+        CONTEXT_CLIENT_SECRET: 'csec_ext',
+        CONTEXT_REDIRECT_URI: `${TEST_ORIGIN}/oauth/callback`,
+      }),
+      oauthProvider: mockProvider,
+    });
+    const agent = request.agent(ctx.app);
+
+    try {
+      await agent
+        .post('/auth/context/prepare')
+        .set('Origin', TEST_ORIGIN)
+        .send({ urls: ['https://github.com/ext-builder', 'https://kitesql.dev'] })
+        .expect(200);
+
+      // Redirects to external Context.dev authorize URL with PKCE state
+      const startRes = await agent.get('/auth/context/start').expect(302);
+      const authLoc = new URL(startRes.headers.location);
+      expect(authLoc.origin + authLoc.pathname).toBe('https://www.context.dev/oauth2/authorize');
+      const state = authLoc.searchParams.get('state')!;
+      expect(state).toBeTruthy();
+
+      // Callback completes PKCE exchange, rotates session, transfers pending_urls_json -> accounts
+      const cbRes = await agent
+        .get(`/oauth/callback?code=ext_code_42&state=${encodeURIComponent(state)}`)
+        .expect(302);
+      expect(cbRes.headers.location).toBe('/workspace?autostart=1');
+
+      const me = await agent.get('/api/me').expect(200);
+      expect(me.body.authenticated).toBe(true);
+      expect(ctx.database.getAccountPendingScanUrls(me.body.account.uid)).toEqual([
+        'https://github.com/ext-builder',
+        'https://kitesql.dev/',
+      ]);
+    } finally {
+      ctx.database.close();
     }
   });
 });

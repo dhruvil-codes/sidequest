@@ -1,6 +1,11 @@
 import { Router, type Request, type Response } from 'express';
+import {
+  PrepareOAuthRequestSchema,
+  type PrepareOAuthResponseDTO,
+} from '../../shared/types.js';
 import type { AppConfig } from '../config.js';
-import type { SidequestDatabase } from '../db/database.js';
+import { parseStringArrayJson, type SidequestDatabase } from '../db/database.js';
+import { canonicalizeUrl } from '../domain/urlDedup.js';
 import {
   computeCodeChallengeS256,
   computeUid,
@@ -9,14 +14,20 @@ import {
   generateState,
   timingSafeEqualStr,
 } from '../security/crypto.js';
-import { asyncHandler } from '../security/middleware.js';
+import { AppError, asyncHandler } from '../security/middleware.js';
+import {
+  assertSafeHttpsUrlWithDns,
+  normalizeAndValidateProfileUrl,
+} from '../security/urlValidator.js';
 import {
   clearPendingOAuthFields,
   clearSessionCookie,
   createOrUpdatePendingSession,
   createRequireAuthMiddleware,
+  getActiveSessionAndAccount,
   getSessionIdFromRequest,
   rotateAuthenticatedSession,
+  savePendingUrlsOnSession,
   setSessionCookie,
 } from './session.js';
 import {
@@ -78,6 +89,59 @@ export function createOAuthRouter(deps: OAuthRouterDeps): Router {
     res.redirect(302, authUrl.toString());
   };
 
+  router.post(
+    '/auth/context/prepare',
+    asyncHandler(async (req: Request, res: Response) => {
+      const parsed = PrepareOAuthRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw new AppError(
+          400,
+          'VALIDATION_ERROR',
+          parsed.error.issues[0]?.message || 'Please enter at least one valid public URL.'
+        );
+      }
+
+      const validatedUrls: string[] = [];
+      const seenCanonical = new Set<string>();
+      for (const rawUrl of parsed.data.urls) {
+        const normalized = normalizeAndValidateProfileUrl(rawUrl);
+        const safeUrl = await assertSafeHttpsUrlWithDns(normalized, {
+          checkDns: !config.demoMode,
+        });
+        const canonical = canonicalizeUrl(safeUrl);
+        if (!seenCanonical.has(canonical)) {
+          seenCanonical.add(canonical);
+          validatedUrls.push(safeUrl);
+        }
+      }
+
+      const active = getActiveSessionAndAccount(req, database);
+      if (active) {
+        database.setAccountPendingScanUrls(active.account.uid, validatedUrls);
+        const body: PrepareOAuthResponseDTO = {
+          ok: true,
+          urls: validatedUrls,
+          alreadyAuthenticated: true,
+          redirectTo: '/workspace?autostart=1',
+        };
+        res.status(200).json(body);
+        return;
+      }
+
+      const existingSid = getSessionIdFromRequest(req);
+      const sid = savePendingUrlsOnSession(database, existingSid, validatedUrls);
+      setSessionCookie(res, req, sid);
+
+      const body: PrepareOAuthResponseDTO = {
+        ok: true,
+        urls: validatedUrls,
+        alreadyAuthenticated: false,
+        redirectTo: '/auth/context/start',
+      };
+      res.status(200).json(body);
+    })
+  );
+
   router.get('/auth/context/start', handleStartOAuth);
   router.get('/auth/login', handleStartOAuth);
 
@@ -126,8 +190,11 @@ export function createOAuthRouter(deps: OAuthRouterDeps): Router {
         return;
       }
 
-      // Single-use consumption of pending OAuth state before token exchange
+      // Single-use consumption of pending OAuth state before token exchange;
+      // capture prepared URLs before session rotation deletes the old sid.
       const codeVerifier = session.code_verifier;
+      const pendingUrls = parseStringArrayJson(session.pending_urls_json);
+      const pendingUrlsJson = pendingUrls.length > 0 ? JSON.stringify(pendingUrls) : null;
       clearPendingOAuthFields(database, sid);
 
       let tokenResp;
@@ -149,61 +216,73 @@ export function createOAuthRouter(deps: OAuthRouterDeps): Router {
         : null;
       const tokenExpiresAt = now + (tokenResp.expires_in ?? 3600) * 1000;
 
-      const existingAccount = database.getAccount(uid);
-      if (existingAccount) {
-        database.db
-          .prepare(
-            `UPDATE accounts
-             SET user_email = ?,
-                 user_name = ?,
-                 org_name = ?,
-                 access_token_enc = ?,
-                 refresh_token_enc = COALESCE(?, refresh_token_enc),
-                 token_expires_at = ?,
-                 needs_reconnect = 0,
-                 updated_at = ?
-             WHERE uid = ?`
-          )
-          .run(
-            tokenResp.user.email ?? existingAccount.user_email,
-            tokenResp.user.name ?? existingAccount.user_name,
-            tokenResp.organization_name ?? existingAccount.org_name,
-            accessTokenEnc,
-            refreshTokenEnc,
-            tokenExpiresAt,
-            now,
-            uid
-          );
-      } else {
-        database.db
-          .prepare(
-            `INSERT INTO accounts (
-               uid, organization_id, user_id, user_email, user_name, org_name,
-               access_token_enc, refresh_token_enc, token_expires_at, needs_reconnect,
-               monitors_json, demo_credits_remaining, demo_credits_limit,
-               created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '[]', 850, 1000, ?, ?)`
-          )
-          .run(
-            uid,
-            tokenResp.organization_id,
-            tokenResp.user.id,
-            tokenResp.user.email ?? '',
-            tokenResp.user.name ?? 'Builder',
-            tokenResp.organization_name ?? 'Context Workspace',
-            accessTokenEnc,
-            refreshTokenEnc,
-            tokenExpiresAt,
-            now,
-            now
-          );
+      let newSid: string;
+      database.db.exec('BEGIN IMMEDIATE');
+      try {
+        const existingAccount = database.getAccount(uid);
+        if (existingAccount) {
+          database.db
+            .prepare(
+              `UPDATE accounts
+               SET user_email = ?,
+                   user_name = ?,
+                   org_name = ?,
+                   access_token_enc = ?,
+                   refresh_token_enc = COALESCE(?, refresh_token_enc),
+                   token_expires_at = ?,
+                   needs_reconnect = 0,
+                   pending_scan_urls_json = COALESCE(?, pending_scan_urls_json),
+                   updated_at = ?
+               WHERE uid = ?`
+            )
+            .run(
+              tokenResp.user.email ?? existingAccount.user_email,
+              tokenResp.user.name ?? existingAccount.user_name,
+              tokenResp.organization_name ?? existingAccount.org_name,
+              accessTokenEnc,
+              refreshTokenEnc,
+              tokenExpiresAt,
+              pendingUrlsJson,
+              now,
+              uid
+            );
+        } else {
+          database.db
+            .prepare(
+              `INSERT INTO accounts (
+                 uid, organization_id, user_id, user_email, user_name, org_name,
+                 access_token_enc, refresh_token_enc, token_expires_at, needs_reconnect,
+                 pending_scan_urls_json, monitors_json, demo_credits_remaining, demo_credits_limit,
+                 created_at, updated_at
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, '[]', 850, 1000, ?, ?)`
+            )
+            .run(
+              uid,
+              tokenResp.organization_id,
+              tokenResp.user.id,
+              tokenResp.user.email ?? '',
+              tokenResp.user.name ?? 'Builder',
+              tokenResp.organization_name ?? 'Context Workspace',
+              accessTokenEnc,
+              refreshTokenEnc,
+              tokenExpiresAt,
+              pendingUrlsJson,
+              now,
+              now
+            );
+        }
+
+        newSid = rotateAuthenticatedSession(database, sid, uid, now, true);
+        database.db.exec('COMMIT');
+      } catch (err) {
+        database.db.exec('ROLLBACK');
+        throw err;
       }
 
-      const newSid = rotateAuthenticatedSession(database, sid, uid, now);
       setSessionCookie(res, req, newSid);
 
-      const updatedAccount = database.getAccount(uid);
-      res.redirect(302, updatedAccount?.onboarded_at ? '/feed' : '/setup');
+      const transferredUrls = database.getAccountPendingScanUrls(uid);
+      res.redirect(302, transferredUrls.length > 0 ? '/workspace?autostart=1' : '/workspace');
     })
   );
 

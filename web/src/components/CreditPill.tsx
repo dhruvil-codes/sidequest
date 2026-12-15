@@ -1,14 +1,20 @@
-import { Link } from 'react-router-dom';
 import { Icon, Warning } from '@/components/quartz/icon';
 import { Button } from '@/components/quartz/ui/button';
 import type { UsageDTO } from '../../../shared/types';
 import { isSafeExternalHttpsUrl } from '../lib/format';
+import { ContextDevLogo } from './ContextDevLogo';
 
-export function CreditPill({ usage }: { usage: UsageDTO | null }) {
+export function CreditPill({
+  usage,
+  onClick,
+}: {
+  usage: UsageDTO | null;
+  onClick?: () => void;
+}) {
   if (!usage) return null;
 
   const isLow = usage.lowCreditWarning;
-  const label = `${usage.creditsRemaining.toLocaleString('en-US')} credits left`;
+  const label = `${usage.creditsRemaining.toLocaleString('en-US')} credits`;
 
   if (isLow && isSafeExternalHttpsUrl(usage.upgradeUrl)) {
     return (
@@ -16,11 +22,11 @@ export function CreditPill({ usage }: { usage: UsageDTO | null }) {
         variant="secondary"
         size="sm"
         nativeButton={false}
-      role="link"
+        role="link"
         data-testid="credit-pill"
         data-low-credits="true"
         data-status="warn"
-        title={`Low credits (${usage.creditsRemaining} of ${usage.creditsLimit} left). Upgrade on Context.dev`}
+        title={`Low Context.dev credits (${usage.creditsRemaining} of ${usage.creditsLimit} left). Top up on Context.dev`}
         render={
           <a href={usage.upgradeUrl} target="_blank" rel="noopener noreferrer" />
         }
@@ -35,13 +41,12 @@ export function CreditPill({ usage }: { usage: UsageDTO | null }) {
     <Button
       variant="secondary"
       size="sm"
-      nativeButton={false}
-      role="link"
+      onClick={onClick}
       data-testid="credit-pill"
       data-low-credits="false"
       title={`${usage.creditsRemaining.toLocaleString('en-US')} of ${usage.creditsLimit.toLocaleString('en-US')} Context.dev credits remaining`}
-      render={<Link to="/settings" />}
     >
+      <ContextDevLogo className="h-3 w-auto context-brand-mark" />
       <span className="data">{label}</span>
     </Button>
   );

@@ -37,9 +37,31 @@ export const REGIONS = [
   'Canada',
 ] as const;
 
+export const SOURCE_KINDS = [
+  'github',
+  'x',
+  'linkedin',
+  'portfolio',
+  'startup',
+  'other',
+] as const;
+
+export type SourceKind = (typeof SOURCE_KINDS)[number];
+
+export const CATEGORY_QUARTZ_KIND = {
+  grant: 'run',
+  startup_credits: 'agent',
+  hackathon: 'deploy',
+  fellowship: 'key',
+  bounty: 'model',
+} as const satisfies Record<OpportunityCategory, string>;
+
+export type QuartzKind = (typeof CATEGORY_QUARTZ_KIND)[OpportunityCategory];
+
 export const DEEP_PREP_CREDIT_COST = 100;
 export const LOW_CREDIT_WARNING_THRESHOLD = 150;
 export const MAX_MONITORS = 6;
+export const MAX_PENDING_URLS = 5;
 export const CONTEXT_BILLING_URL = 'https://www.context.dev/settings/billing';
 
 export const SCAN_STEP_LABELS: Record<1 | 2 | 3 | 4, string> = {
@@ -69,13 +91,37 @@ export interface AccountSummaryDTO {
   needsReconnect: boolean;
 }
 
+export interface ProfileSourceDTO {
+  url: string;
+  kind: SourceKind;
+  handle: string;
+  title: string;
+  summary: string;
+  signalCount: number;
+  scrapedAt: string;
+  status: 'ok' | 'partial' | 'failed';
+}
+
+export interface ExtractedStartupDTO {
+  id: string;
+  name: string;
+  role: string;
+  oneLiner: string;
+  url: string | null;
+  sourceUrl: string;
+  domains: string[];
+}
+
 export interface BuilderProfileDTO {
   profileUrl: string;
+  sources: ProfileSourceDTO[];
+  startups: ExtractedStartupDTO[];
   handle: string;
   bio: string;
   skills: string[];
   domains: string[];
   projects: string[];
+  stage?: BuilderStage;
   scannedAt: string;
 }
 
@@ -246,6 +292,246 @@ export interface SettingsResponseDTO {
   usage: UsageDTO | null;
 }
 
+// --- Conversational Workspace, Graph, Timeline & SSE DTOs ---
+
+export interface WorkspaceGraphNodeDTO {
+  id: string;
+  column: 'source' | 'entity' | 'opportunity';
+  entityType?: 'startup' | 'project' | 'skill' | 'domain';
+  sourceKind?: SourceKind;
+  label: string;
+  sublabel?: string;
+  kind?: OpportunityCategory;
+  quartzKind?: QuartzKind;
+  opportunityId?: string;
+  url?: string;
+  officialUrl?: string;
+  valueDisplay?: string;
+  valueUsd?: number;
+  matchScore?: number;
+  daysLeft?: number | null;
+  isRolling?: boolean;
+  signalCount?: number;
+}
+
+export interface WorkspaceGraphEdgeDTO {
+  id: string;
+  from: string;
+  to: string;
+  reason: string;
+  weight: number;
+}
+
+export interface WorkspaceGraphCategoryTotalDTO {
+  category: OpportunityCategory;
+  quartzKind: QuartzKind;
+  count: number;
+  valueUsd: number;
+  percentage: number;
+}
+
+export interface WorkspaceGraphDTO {
+  nodes: WorkspaceGraphNodeDTO[];
+  edges: WorkspaceGraphEdgeDTO[];
+  sources: WorkspaceGraphNodeDTO[];
+  entities: WorkspaceGraphNodeDTO[];
+  opportunities: WorkspaceGraphNodeDTO[];
+  totalsByCategory: WorkspaceGraphCategoryTotalDTO[];
+  totalMatchedValueUsd: number;
+}
+
+export type DeadlineBucketKey =
+  | 'urgent_7d'
+  | 'two_weeks_14d'
+  | 'thirty_days_30d'
+  | 'later'
+  | 'rolling';
+
+export interface TimelineTickDTO {
+  opportunityId: string;
+  title: string;
+  organization: string;
+  category: OpportunityCategory;
+  quartzKind: QuartzKind;
+  valueDisplay: string;
+  valueUsd: number;
+  deadlineIso: string | null;
+  daysLeft: number | null;
+  isRolling: boolean;
+  urgent: boolean;
+  bucket: DeadlineBucketKey;
+  axisPositionPct: number;
+  officialUrl: string;
+}
+
+export interface TimelineBucketDTO {
+  key: DeadlineBucketKey;
+  label: string;
+  count: number;
+  valueUsd: number;
+  opportunityIds: string[];
+}
+
+export interface FundingTimelineDTO {
+  totalValueUsd: number;
+  openCount: number;
+  urgentCount: number;
+  rollingCount: number;
+  byCategory: WorkspaceGraphCategoryTotalDTO[];
+  buckets: TimelineBucketDTO[];
+  ticks: TimelineTickDTO[];
+}
+
+export type WorkspaceScanMode = 'initial' | 'add_sources' | 'rescan';
+
+export type WorkspaceMessageKind =
+  | 'user_urls'
+  | 'user_prompt'
+  | 'scan_result'
+  | 'filter_result'
+  | 'prep_confirm'
+  | 'prep_brief'
+  | 'targeted_discovery'
+  | 'assistant_note';
+
+export type WorkspaceChatIntent =
+  | 'add_links'
+  | 'filter'
+  | 'deep_prep'
+  | 'targeted_discovery'
+  | 'explain';
+
+export interface WorkspaceMessageDTO {
+  id: string;
+  role: 'user' | 'assistant';
+  kind: WorkspaceMessageKind;
+  intent?: WorkspaceChatIntent;
+  text: string;
+  payload?: Record<string, unknown>;
+  creditsSpent?: number;
+  suggestedPrompts?: string[];
+  createdAt: string;
+}
+
+export type WorkspaceScanEventDTO =
+  | {
+      type: 'scan_started';
+      scanId: string;
+      mode: WorkspaceScanMode;
+      urls: string[];
+      timestamp: string;
+    }
+  | {
+      type: 'step_update';
+      step: 1 | 2 | 3 | 4;
+      label: string;
+      state: 'pending' | 'active' | 'done' | 'error';
+      detail?: string;
+      traceLine?: string;
+      timestamp: string;
+    }
+  | {
+      type: 'profile_ready';
+      profile: BuilderProfileDTO;
+      timestamp: string;
+    }
+  | {
+      type: 'opportunities_ready';
+      opportunities: OpportunityCardDTO[];
+      filteredExpiredCount: number;
+      totalMatchedValueUsd: number;
+      timestamp: string;
+    }
+  | {
+      type: 'graph_ready';
+      graph: WorkspaceGraphDTO;
+      timeline: FundingTimelineDTO;
+      timestamp: string;
+    }
+  | {
+      type: 'scan_complete';
+      scan: ScanStatusDTO;
+      resultCount: number;
+      filteredExpiredCount: number;
+      totalMatchedValueUsd: number;
+      usage: UsageDTO | null;
+      message: WorkspaceMessageDTO | null;
+      timestamp: string;
+    }
+  | {
+      type: 'scan_error';
+      code: string;
+      message: string;
+      step: 0 | 1 | 2 | 3 | 4;
+      timestamp: string;
+    };
+
+export interface PrepareOAuthResponseDTO {
+  ok: true;
+  urls: string[];
+  alreadyAuthenticated: boolean;
+  redirectTo: string;
+}
+
+export interface WorkspaceStateResponseDTO {
+  account: AccountSummaryDTO;
+  profile: BuilderProfileDTO | null;
+  preferences: PreferencesDTO;
+  pendingUrls: string[];
+  opportunities: OpportunityCardDTO[];
+  counts: {
+    forYou: number;
+    saved: number;
+    applied: number;
+    hidden: number;
+  };
+  totalMatchedValueUsd: number;
+  graph: WorkspaceGraphDTO;
+  timeline: FundingTimelineDTO;
+  messages: WorkspaceMessageDTO[];
+  suggestedPrompts: string[];
+  scan: ScanStatusDTO;
+  monitors: MonitorDTO[];
+  maxMonitors: number;
+  lastSyncedAt: string | null;
+  usage: UsageDTO | null;
+}
+
+export interface WorkspaceChatFilterDTO {
+  categories?: OpportunityCategory[];
+  maxDaysLeft?: number | null;
+  rollingOnly?: boolean;
+  nonDilutiveOnly?: boolean;
+  searchTerms?: string[];
+  matchedOpportunityIds: string[];
+  highlightedNodeIds: string[];
+}
+
+export interface WorkspaceChatResponseDTO {
+  intent: WorkspaceChatIntent;
+  userMessage: WorkspaceMessageDTO;
+  assistantMessage: WorkspaceMessageDTO;
+  creditsCost: number;
+  creditsSpent: number;
+  requiresConfirmation: boolean;
+  confirmAction?: {
+    type: 'deep_prep';
+    opportunityId: string;
+    opportunityTitle: string;
+    creditsCost: number;
+    canAfford: boolean;
+  };
+  filter?: WorkspaceChatFilterDTO;
+  prepBrief?: PrepBriefDTO;
+  addedOpportunityIds?: string[];
+  profile: BuilderProfileDTO | null;
+  opportunities: OpportunityCardDTO[];
+  graph: WorkspaceGraphDTO;
+  timeline: FundingTimelineDTO;
+  suggestedPrompts: string[];
+  usage: UsageDTO | null;
+}
+
 // --- Zod Schemas ---
 
 export const OpportunityCategorySchema = z.enum(OPPORTUNITY_CATEGORIES);
@@ -350,6 +636,37 @@ export const DemoCreditsRequestSchema = z.object({
   creditsRemaining: z.number().int().min(0).max(100_000),
 });
 
+export const SourceKindSchema = z.enum(SOURCE_KINDS);
+export const WorkspaceScanModeSchema = z.enum(['initial', 'add_sources', 'rescan']);
+
+export const PrepareOAuthRequestSchema = z.object({
+  urls: z
+    .array(z.string().trim().min(1, 'URL cannot be empty').max(500))
+    .min(1, 'Enter at least one profile or portfolio URL')
+    .max(MAX_PENDING_URLS, `You can submit up to ${MAX_PENDING_URLS} URLs at once`),
+});
+
+export type PrepareOAuthRequest = z.infer<typeof PrepareOAuthRequestSchema>;
+
+export const WorkspaceScanRequestSchema = z.object({
+  urls: z
+    .array(z.string().trim().min(1, 'URL cannot be empty').max(500))
+    .max(MAX_PENDING_URLS, `You can scan up to ${MAX_PENDING_URLS} URLs at once`)
+    .optional(),
+  mode: WorkspaceScanModeSchema.optional().default('initial'),
+  wait: z.boolean().optional(),
+});
+
+export type WorkspaceScanRequest = z.infer<typeof WorkspaceScanRequestSchema>;
+
+export const WorkspaceChatRequestSchema = z.object({
+  message: z.string().trim().min(1, 'Message cannot be empty').max(2000),
+  opportunityId: z.string().trim().min(1).max(64).optional(),
+  confirmPaidAction: z.boolean().optional().default(false),
+});
+
+export type WorkspaceChatRequest = z.infer<typeof WorkspaceChatRequestSchema>;
+
 // --- Pure Shared Helpers ---
 
 const BARE_HOST_SHORTHAND_RE = /^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*\.[a-zA-Z]{2,}(?:\/.*)?$/;
@@ -358,6 +675,50 @@ const BARE_HOST_SHORTHAND_RE = /^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*\.[a-zA-Z]{2,}
  * Normalizes bare domain shorthand like `github.com/maya-chen` to `https://github.com/maya-chen`.
  * Does NOT auto-upgrade explicit `http://` or other schemes so callers can reject insecure URLs cleanly.
  */
+/**
+ * Classifies a public profile or startup URL into its SourceKind.
+ */
+export function classifySourceKind(rawUrl: string): SourceKind {
+  try {
+    const normalized = normalizeProfileUrl(rawUrl);
+    const parsed = new URL(normalized);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    if (host === 'github.com' || host.endsWith('.github.io')) {
+      return host === 'github.com' ? 'github' : 'portfolio';
+    }
+    if (host === 'x.com' || host === 'twitter.com' || host === 'mobile.twitter.com') {
+      return 'x';
+    }
+    if (host === 'linkedin.com' || host.endsWith('.linkedin.com')) {
+      return 'linkedin';
+    }
+    if (
+      host.endsWith('.ai') ||
+      host.endsWith('.io') ||
+      host.endsWith('.app') ||
+      host.endsWith('.co') ||
+      host.endsWith('.so') ||
+      host.includes('labs') ||
+      host.includes('hq')
+    ) {
+      return 'startup';
+    }
+    if (
+      host.endsWith('.dev') ||
+      host.endsWith('.me') ||
+      host.endsWith('.site') ||
+      host.endsWith('.xyz') ||
+      host.endsWith('.com') ||
+      host.endsWith('.org')
+    ) {
+      return 'portfolio';
+    }
+    return 'other';
+  } catch {
+    return 'other';
+  }
+}
+
 export function normalizeProfileUrl(input: string): string {
   const trimmed = input.trim();
   if (!trimmed) return '';

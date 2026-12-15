@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import {
   buildUsageDTO,
+  classifySourceKind,
   type MonitorDTO,
   type OpportunityCategory,
   type PrepBriefSectionsDTO,
@@ -485,27 +486,126 @@ export class DemoContextDevClient implements ContextDevClient {
         };
       }
 
-      // Profile scrape fallback for github.com/<handle> or personal portfolio URL
+      // Multi-source profile extraction fallback (GitHub, X, LinkedIn, Portfolio, Startup)
       const parsed = new URL(params.url);
+      const sourceKind = classifySourceKind(params.url);
       const pathSegments = parsed.pathname.split('/').filter(Boolean);
-      const rawHandle = pathSegments[0] || parsed.hostname.replace(/^www\./, '').split('.')[0] || 'builder';
+      const rawHandle =
+        sourceKind === 'linkedin' && pathSegments[0] === 'in' && pathSegments[1]
+          ? pathSegments[1]
+          : pathSegments[0] || parsed.hostname.replace(/^www\./, '').split('.')[0] || 'builder';
       const handle = rawHandle.replace(/[^a-zA-Z0-9_-]/g, '') || 'builder';
+      const hostLabel = parsed.hostname.replace(/^www\./, '');
 
-      const json: ScrapedOpportunityJson = {
-        handle,
-        bio: `Full-stack software builder shipping open-source AI tooling, fast web apps, and developer infrastructure.`,
-        skills: ['TypeScript', 'React', 'Node.js', 'Python', 'AI Agents', 'SQLite'],
-        domains: ['Developer Tools', 'Applied AI', 'Open Source', 'Web Infrastructure'],
-        projects: [
-          `${handle}/agent-eval-kit`,
-          `${handle}/local-first-sync`,
-          `${handle}/dev-cli-workflows`,
-        ],
-      };
+      let json: ScrapedOpportunityJson;
+      if (sourceKind === 'x') {
+        json = {
+          title: `@${handle} on X`,
+          handle,
+          bio: `Indie founder building TraceAgent and sharing open-source AI agent eval benchmarks.`,
+          skills: ['AI Agents', 'TypeScript', 'Evals', 'Developer UX'],
+          domains: ['Applied AI', 'Developer Tools'],
+          projects: [`${handle}/trace-agent-cli`],
+          stage: 'solo_indie',
+          startups: [
+            {
+              name: 'TraceAgent',
+              role: 'Founder',
+              oneLiner: 'Autonomous trace debugger and eval suite for production web agents.',
+              url: 'https://traceagent.dev',
+              domains: ['Applied AI', 'Developer Tools'],
+            },
+          ],
+        };
+      } else if (sourceKind === 'linkedin') {
+        json = {
+          title: `${handle} · LinkedIn`,
+          handle,
+          bio: `Founder & systems engineer focused on local-first data engines, TypeScript SDKs, and developer infrastructure.`,
+          skills: ['TypeScript', 'Distributed Systems', 'Node.js', 'SQLite'],
+          domains: ['Web Infrastructure', 'Developer Tools', 'Open Source'],
+          projects: [`${handle}/local-first-sync`],
+          stage: 'early_team',
+          startups: [
+            {
+              name: 'KiteSQL',
+              role: 'Founder',
+              oneLiner: 'Local-first SQLite replication engine for fast collaborative web apps.',
+              url: 'https://kitesql.dev',
+              domains: ['Web Infrastructure', 'Open Source'],
+            },
+          ],
+        };
+      } else if (sourceKind === 'startup') {
+        const startupName =
+          hostLabel.split('.')[0].replace(/(^|[-_])([a-z])/g, (_, sep: string, ch: string) =>
+            (sep ? ' ' : '') + ch.toUpperCase()
+          ) || 'Venture';
+        json = {
+          title: startupName,
+          handle,
+          bio: `${startupName} builds developer-first cloud and AI workflow infrastructure.`,
+          skills: ['TypeScript', 'AI Agents', 'Cloud Infrastructure', 'Node.js'],
+          domains: ['Applied AI', 'Web Infrastructure', 'Developer Tools'],
+          projects: [`${handle}/core-sdk`],
+          stage: 'early_team',
+          startups: [
+            {
+              name: startupName,
+              role: 'Founder',
+              oneLiner: `${startupName} developer platform for reliable AI and web infrastructure.`,
+              url: params.url,
+              domains: ['Applied AI', 'Developer Tools'],
+            },
+          ],
+        };
+      } else if (sourceKind === 'portfolio') {
+        json = {
+          title: `${hostLabel} · Portfolio`,
+          handle,
+          bio: `Independent software engineer building KiteSQL, open-source developer tools, and fast local-first apps.`,
+          skills: ['TypeScript', 'React', 'Node.js', 'Rust', 'AI Agents'],
+          domains: ['Developer Tools', 'Open Source', 'Applied AI'],
+          projects: [`${handle}/local-first-sync`, `${handle}/agent-eval-kit`],
+          stage: 'solo_indie',
+          startups: [
+            {
+              name: 'KiteSQL',
+              role: 'Creator',
+              oneLiner: 'Local-first SQLite sync engine for TypeScript applications.',
+              url: params.url,
+              domains: ['Open Source', 'Developer Tools'],
+            },
+          ],
+        };
+      } else {
+        json = {
+          title: `${handle} · GitHub`,
+          handle,
+          bio: `Full-stack software builder shipping open-source AI tooling, fast web apps, and developer infrastructure.`,
+          skills: ['TypeScript', 'React', 'Node.js', 'Python', 'AI Agents', 'SQLite'],
+          domains: ['Developer Tools', 'Applied AI', 'Open Source', 'Web Infrastructure'],
+          projects: [
+            `${handle}/agent-eval-kit`,
+            `${handle}/local-first-sync`,
+            `${handle}/dev-cli-workflows`,
+          ],
+          stage: 'solo_indie',
+          startups: [
+            {
+              name: 'KiteSQL',
+              role: 'Creator',
+              oneLiner: 'Local-first SQLite sync engine for TypeScript apps.',
+              url: `https://github.com/${handle}/local-first-sync`,
+              domains: ['Open Source', 'Web Infrastructure'],
+            },
+          ],
+        };
+      }
 
       return {
         url: params.url,
-        markdown: `# ${handle}\n\n${json.bio}\n\nSkills: ${json.skills!.join(', ')}`,
+        markdown: `# ${json.title || handle}\n\n${json.bio}\n\nSkills: ${(json.skills ?? []).join(', ')}`,
         json,
       };
     });
@@ -514,7 +614,35 @@ export class DemoContextDevClient implements ContextDevClient {
   async search(uid: string, params: SearchParams): Promise<SearchResultItem[]> {
     return this.runAuthenticated(uid, async () => {
       this.counters.searchCalls += 1;
+      const isTargeted =
+        params.query.startsWith('targeted:') || params.query.startsWith('incremental:');
       const isRefresh = params.freshness === 'week' || params.query.includes('refresh');
+
+      if (isTargeted) {
+        const refreshItems = DEMO_FIXTURES.filter((f) => f.refreshOnly).map((f) => ({
+          url: f.url,
+          title: f.title,
+          snippet: f.summaryBullets[0],
+        }));
+        const expiredFixture = DEMO_FIXTURES.find((f) => f.offsetDays !== null && f.offsetDays < 0);
+        return [
+          ...refreshItems,
+          ...(expiredFixture
+            ? [
+                {
+                  url: expiredFixture.url,
+                  title: expiredFixture.title,
+                  snippet: expiredFixture.summaryBullets[0],
+                },
+              ]
+            : []),
+          {
+            url: `${DEMO_FIXTURES[0].url}?utm_source=targeted`,
+            title: DEMO_FIXTURES[0].title,
+            snippet: DEMO_FIXTURES[0].summaryBullets[0],
+          },
+        ];
+      }
 
       if (isRefresh) {
         const refreshItems = DEMO_FIXTURES.filter((f) => f.refreshOnly).map((f) => ({

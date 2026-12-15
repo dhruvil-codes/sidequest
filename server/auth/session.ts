@@ -86,6 +86,39 @@ export function createOrUpdatePendingSession(
   return newSid;
 }
 
+export function savePendingUrlsOnSession(
+  database: SidequestDatabase,
+  existingSid: string | null,
+  pendingUrls: string[],
+  nowMs: number = Date.now()
+): string {
+  const sessionExpiresAt = nowMs + SESSION_TTL_MS;
+  const encoded = JSON.stringify(pendingUrls);
+
+  if (existingSid) {
+    const existing = database.getSession(existingSid);
+    if (existing && existing.expires_at > nowMs) {
+      database.db
+        .prepare(
+          `UPDATE sessions
+           SET pending_urls_json = ?, expires_at = ?
+           WHERE sid = ?`
+        )
+        .run(encoded, sessionExpiresAt, existingSid);
+      return existingSid;
+    }
+  }
+
+  const newSid = generateSessionId();
+  database.db
+    .prepare(
+      `INSERT INTO sessions (sid, uid, oauth_state, code_verifier, pending_urls_json, pending_expires_at, expires_at, created_at)
+       VALUES (?, NULL, NULL, NULL, ?, NULL, ?, ?)`
+    )
+    .run(newSid, encoded, sessionExpiresAt, nowMs);
+  return newSid;
+}
+
 export function clearPendingOAuthFields(database: SidequestDatabase, sid: string): void {
   database.db
     .prepare(
@@ -100,20 +133,30 @@ export function rotateAuthenticatedSession(
   database: SidequestDatabase,
   oldSid: string,
   uid: string,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  insideTransaction = false
 ): string {
   const newSid = generateSessionId();
   const expiresAt = nowMs + SESSION_TTL_MS;
 
-  database.db.exec('BEGIN IMMEDIATE');
-  try {
+  const execRotation = (): void => {
     database.db
       .prepare(
-        `INSERT INTO sessions (sid, uid, oauth_state, code_verifier, pending_expires_at, expires_at, created_at)
-         VALUES (?, ?, NULL, NULL, NULL, ?, ?)`
+        `INSERT INTO sessions (sid, uid, oauth_state, code_verifier, pending_urls_json, pending_expires_at, expires_at, created_at)
+         VALUES (?, ?, NULL, NULL, NULL, NULL, ?, ?)`
       )
       .run(newSid, uid, expiresAt, nowMs);
     database.db.prepare('DELETE FROM sessions WHERE sid = ?').run(oldSid);
+  };
+
+  if (insideTransaction) {
+    execRotation();
+    return newSid;
+  }
+
+  database.db.exec('BEGIN IMMEDIATE');
+  try {
+    execRotation();
     database.db.exec('COMMIT');
   } catch (err) {
     database.db.exec('ROLLBACK');
