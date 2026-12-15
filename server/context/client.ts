@@ -1,4 +1,5 @@
 import type {
+  BuilderStage,
   MonitorDTO,
   OpportunityCategory,
   PrepBriefSectionsDTO,
@@ -35,6 +36,14 @@ export interface ScrapedOpportunityJson {
   handle?: string;
   bio?: string;
   projects?: string[];
+  stage?: BuilderStage;
+  startups?: Array<{
+    name: string;
+    role?: string;
+    oneLiner?: string;
+    url?: string | null;
+    domains?: string[];
+  }>;
 }
 
 export interface ScrapeResult {

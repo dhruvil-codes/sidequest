@@ -98,11 +98,14 @@ export function createSettingsRouter(deps: {
 
       const nextProfile: BuilderProfileDTO = {
         profileUrl: existingProfile?.profileUrl || account.profile_url || '',
+        sources: existingProfile?.sources ?? [],
+        startups: existingProfile?.startups ?? [],
         handle: existingProfile?.handle || account.user_name || 'builder',
         bio: existingProfile?.bio || '',
         skills: parsed.data.skills ?? existingProfile?.skills ?? [],
         domains: parsed.data.domains ?? existingProfile?.domains ?? [],
         projects: parsed.data.projects ?? existingProfile?.projects ?? [],
+        stage: parsed.data.builderStage ?? existingProfile?.stage,
         scannedAt: existingProfile?.scannedAt || new Date().toISOString(),
       };
 

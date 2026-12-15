@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   profile_url TEXT,
   profile_json TEXT,
   preferences_json TEXT,
+  pending_scan_urls_json TEXT,
   monitors_json TEXT NOT NULL DEFAULT '[]',
   onboarded_at INTEGER,
   last_synced_at INTEGER,
@@ -27,6 +28,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   uid TEXT,
   oauth_state TEXT,
   code_verifier TEXT,
+  pending_urls_json TEXT,
   pending_expires_at INTEGER,
   expires_at INTEGER NOT NULL,
   created_at INTEGER NOT NULL,
@@ -89,4 +91,19 @@ CREATE TABLE IF NOT EXISTS brand_cache (
   fetched_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS workspace_messages (
+  id TEXT PRIMARY KEY,
+  uid TEXT NOT NULL,
+  role TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  intent TEXT,
+  text TEXT NOT NULL,
+  payload_json TEXT,
+  credits_spent INTEGER NOT NULL DEFAULT 0,
+  suggested_prompts_json TEXT,
+  created_at INTEGER NOT NULL,
+  FOREIGN KEY (uid) REFERENCES accounts(uid) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_ws_msg_uid_time ON workspace_messages(uid, created_at);
 `;
