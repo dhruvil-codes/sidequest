@@ -334,59 +334,70 @@ export function LandingBentoGrid() {
             <div className="sq-bento-art" aria-hidden="true">
               <svg viewBox="0 0 340 356" className="sq-bento-svg">
                 {/* Architectural diamond background lattice */}
-                <g transform="translate(170 168) rotate(45)">
-                  <rect x="-112" y="-112" width="106" height="106" rx="14" className="sq-b5-diamond" />
-                  <rect x="6" y="-112" width="106" height="106" rx="14" className="sq-b5-diamond" />
-                  <rect x="-112" y="6" width="106" height="106" rx="14" className="sq-b5-diamond" />
-                  <rect x="6" y="6" width="106" height="106" rx="14" className="sq-b5-diamond" />
+                <g transform="translate(170 154) rotate(45)">
+                  <rect x="-106" y="-106" width="100" height="100" rx="14" className="sq-b5-diamond" />
+                  <rect x="6" y="-106" width="100" height="100" rx="14" className="sq-b5-diamond" />
+                  <rect x="-106" y="6" width="100" height="100" rx="14" className="sq-b5-diamond" />
+                  <rect x="6" y="6" width="100" height="100" rx="14" className="sq-b5-diamond" />
                 </g>
 
-                {/* Animated multi-source vector emblem with precision anchor handles */}
+                {/* Base guide curves & animated Context.dev OAuth signal pulses from all 4 source badges */}
+                <path d="M76 286 C76 232, 148 232, 152 188" className="sq-b5-track" />
+                <path d="M136 286 C136 244, 162 230, 164 188" className="sq-b5-track" />
+                <path d="M200 286 C200 244, 178 230, 176 188" className="sq-b5-track" />
+                <path d="M270 286 C270 232, 192 232, 188 188" className="sq-b5-track" />
+
+                <path d="M76 286 C76 232, 148 232, 152 188" className="sq-b5-flow" />
+                <path d="M136 286 C136 244, 162 230, 164 188" className="sq-b5-flow sq-b5-flow--2" />
+                <path d="M200 286 C200 244, 178 230, 176 188" className="sq-b5-flow sq-b5-flow--3" />
+                <path d="M270 286 C270 232, 192 232, 188 188" className="sq-b5-flow sq-b5-flow--4" />
+
+                {/* Top OAuth label pill */}
+                <rect x="131" y="34" width="78" height="20" rx="10" className="sq-b5-oauth-pill" />
+                <text x="170" y="47" textAnchor="middle" className="sq-b5-oauth-text">OAuth 2.0</text>
+
+                {/* Centerpiece Context.dev OAuth Hub with vector selection frame & anchor handles */}
                 <g className="sq-b5-emblem">
-                  {/* Connector anchor guide lines */}
-                  <line x1="126" y1="88" x2="214" y2="88" className="sq-b5-anchor-line" />
-                  <line x1="126" y1="142" x2="214" y2="142" className="sq-b5-anchor-line" />
-                  <line x1="126" y1="196" x2="214" y2="196" className="sq-b5-anchor-line" />
-                  <line x1="170" y1="88" x2="170" y2="250" className="sq-b5-anchor-line" />
+                  <rect x="104" y="66" width="132" height="132" rx="28" className="sq-b5-selection" />
 
-                  {/* 5 tactile geometric lobes representing GitHub, X, LinkedIn, Portfolio & Context.dev */}
-                  <path
-                    d="M143 88 H170 V142 H143 A27 27 0 0 1 143 88 Z"
-                    className="sq-b5-lobe-coral"
-                  />
-                  <path
-                    d="M170 88 H197 A27 27 0 0 1 197 142 H170 Z"
-                    className="sq-b5-lobe-rose"
-                  />
-                  <path
-                    d="M143 142 H170 V196 H143 A27 27 0 0 1 143 142 Z"
-                    className="sq-b5-lobe-violet"
-                  />
-                  <circle cx="197" cy="169" r="27" className="sq-b5-lobe-blue" />
-                  <path
-                    d="M143 196 H170 V223 A27 27 0 1 1 143 196 Z"
-                    className="sq-b5-lobe-mint"
-                  />
+                  {/* Precision vector corner anchor handles */}
+                  <rect x="100.5" y="62.5" width="7" height="7" rx="1.5" className="sq-b5-handle" />
+                  <rect x="232.5" y="62.5" width="7" height="7" rx="1.5" className="sq-b5-handle" />
+                  <rect x="100.5" y="194.5" width="7" height="7" rx="1.5" className="sq-b5-handle" />
+                  <rect x="232.5" y="194.5" width="7" height="7" rx="1.5" className="sq-b5-handle" />
 
-                  {/* Precision vector anchor handles */}
-                  <rect x="113" y="84" width="7" height="7" rx="1.5" className="sq-b5-handle" />
-                  <rect x="166.5" y="84" width="7" height="7" rx="1.5" className="sq-b5-handle" />
-                  <rect x="220" y="84" width="7" height="7" rx="1.5" className="sq-b5-handle" />
-                  <rect x="113" y="138.5" width="7" height="7" rx="1.5" className="sq-b5-handle" />
-                  <rect x="220" y="165.5" width="7" height="7" rx="1.5" className="sq-b5-handle" />
-                  <rect x="166.5" y="246" width="7" height="7" rx="1.5" className="sq-b5-handle" />
+                  {/* Elevated Context.dev brand blue (#2563EB) hub tile */}
+                  <rect x="116" y="78" width="108" height="108" rx="24" className="sq-b5-hub" />
+                  <rect x="116.75" y="78.75" width="106.5" height="106.5" rx="23.25" className="sq-b5-hub-rim" />
+
+                  {/* Official Context.dev geometric white mark */}
+                  <svg x="136" y="108.5" width="68" height="47" viewBox="0 0 772.32 531.2">
+                    <path
+                      className="sq-b5-hub-mark"
+                      fillRule="evenodd"
+                      d="M287.56,0H745.26A27.06,27.06,0,0,1,772.32,27.06V484.77A27.06,27.06,0,0,1,745.26,511.83H284.51A24.01,24.01,0,0,1,260.5,487.82V27.06A27.06,27.06,0,0,1,287.56,0ZM260.5,358.28a153.55,153.55,0,1,0,307.1,0a153.55,153.55,0,1,0,-307.1,0Z"
+                    />
+                    <circle cx="153.55" cy="377.64" r="153.55" className="sq-b5-hub-mark" />
+                  </svg>
                 </g>
 
-                {/* Quiet source tags along bottom of art */}
+                {/* Source nodes connected upward into the Context.dev OAuth Hub */}
                 <g transform="translate(46 286)">
-                  <rect x="0" y="0" width="60" height="22" rx="11" className="sq-b5-tag-bg" />
-                  <text x="30" y="14" textAnchor="middle" className="sq-b5-tag-text">GitHub</text>
-                  <rect x="68" y="0" width="44" height="22" rx="11" className="sq-b5-tag-bg" />
-                  <text x="90" y="14" textAnchor="middle" className="sq-b5-tag-text">X</text>
-                  <rect x="120" y="0" width="68" height="22" rx="11" className="sq-b5-tag-bg" />
-                  <text x="154" y="14" textAnchor="middle" className="sq-b5-tag-text">LinkedIn</text>
-                  <rect x="196" y="0" width="56" height="22" rx="11" className="sq-b5-tag-bg" />
-                  <text x="224" y="14" textAnchor="middle" className="sq-b5-tag-text">Site</text>
+                  <rect x="0" y="0" width="60" height="24" rx="12" className="sq-b5-tag-bg" />
+                  <circle cx="12" cy="12" r="2.5" className="sq-b5-tag-dot" />
+                  <text x="35" y="15" textAnchor="middle" className="sq-b5-tag-text">GitHub</text>
+
+                  <rect x="68" y="0" width="44" height="24" rx="12" className="sq-b5-tag-bg" />
+                  <circle cx="79" cy="12" r="2.5" className="sq-b5-tag-dot" />
+                  <text x="95" y="15" textAnchor="middle" className="sq-b5-tag-text">X</text>
+
+                  <rect x="120" y="0" width="68" height="24" rx="12" className="sq-b5-tag-bg" />
+                  <circle cx="132" cy="12" r="2.5" className="sq-b5-tag-dot" />
+                  <text x="159" y="15" textAnchor="middle" className="sq-b5-tag-text">LinkedIn</text>
+
+                  <rect x="196" y="0" width="56" height="24" rx="12" className="sq-b5-tag-bg" />
+                  <circle cx="208" cy="12" r="2.5" className="sq-b5-tag-dot" />
+                  <text x="229" y="15" textAnchor="middle" className="sq-b5-tag-text">Site</text>
                 </g>
               </svg>
             </div>

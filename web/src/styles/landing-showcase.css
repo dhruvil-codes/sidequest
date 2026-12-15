@@ -1054,62 +1054,99 @@
   animation: sq-cursor-glide 5.6s cubic-bezier(0.45, 0, 0.1, 1) infinite;
 }
 
-/* Bento Card 5: Multi-Source Context.dev Geometric Anchor Emblem */
+/* Bento Card 5: Multi-Source Context.dev OAuth Hub Emblem */
 .quartz .sq-b5-diamond {
   fill: #f8fafc;
   stroke: #eef2f6;
   stroke-width: 1;
 }
 
-.quartz .sq-b5-lobe-coral {
-  fill: #f94e22;
+.quartz .sq-b5-track {
+  fill: none;
+  stroke: #cbd5e1;
+  stroke-width: 1.3;
 }
 
-.quartz .sq-b5-lobe-rose {
-  fill: #ff7262;
+.quartz .sq-b5-flow {
+  fill: none;
+  stroke: #2563eb;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-dasharray: 18 110;
+  stroke-dashoffset: 128;
+  animation: sq-oauth-flow 3.2s cubic-bezier(0.45, 0, 0.1, 1) infinite;
 }
 
-.quartz .sq-b5-lobe-violet {
-  fill: #9b51ff;
+.quartz .sq-b5-flow--2 {
+  animation-delay: 0.55s;
 }
 
-.quartz .sq-b5-lobe-blue {
-  fill: #2563eb;
+.quartz .sq-b5-flow--3 {
+  animation-delay: 1.1s;
 }
 
-.quartz .sq-b5-lobe-mint {
-  fill: #0acf83;
+.quartz .sq-b5-flow--4 {
+  animation-delay: 1.65s;
+}
+
+.quartz .sq-b5-oauth-pill {
+  fill: #eff6ff;
+  stroke: #bfdbfe;
+  stroke-width: 1;
+}
+
+.quartz .sq-b5-oauth-text {
+  font: 600 9.5px/12px var(--font-mono);
+  fill: #1d4ed8;
 }
 
 .quartz .sq-b5-emblem {
-  transform-origin: 170px 168px;
-  filter: drop-shadow(0 12px 18px rgba(15, 23, 42, 0.14));
+  transform-origin: 170px 132px;
   animation: sq-emblem-breathe 5.8s ease-in-out infinite;
 }
 
-.quartz .sq-b5-anchor-line {
-  fill: none;
+.quartz .sq-b5-selection {
+  fill: rgba(37, 99, 235, 0.035);
   stroke: #2563eb;
   stroke-width: 1.1;
-  stroke-opacity: 0.55;
-  stroke-dasharray: 3 3;
+  stroke-opacity: 0.42;
+  stroke-dasharray: 4 4;
+}
+
+.quartz .sq-b5-hub {
+  fill: #2563eb;
+  filter: drop-shadow(0 14px 24px rgba(37, 99, 235, 0.34));
+}
+
+.quartz .sq-b5-hub-rim {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.24);
+  stroke-width: 1.25;
+}
+
+.quartz .sq-b5-hub-mark {
+  fill: #ffffff;
 }
 
 .quartz .sq-b5-handle {
   fill: #ffffff;
   stroke: #2563eb;
-  stroke-width: 1.4;
+  stroke-width: 1.5;
 }
 
 .quartz .sq-b5-tag-bg {
   fill: #ffffff;
-  stroke: #e2e8f0;
+  stroke: #dbeafe;
   stroke-width: 1;
+}
+
+.quartz .sq-b5-tag-dot {
+  fill: #2563eb;
 }
 
 .quartz .sq-b5-tag-text {
   font: 500 9.5px/12px var(--font-mono);
-  fill: #475569;
+  fill: #334155;
 }
 
 /* Bento Card 6: 100-Credit Deep Prep Precision Dual Curve */
@@ -1248,6 +1285,13 @@
   100% { transform: translate(0px, 0px); }
 }
 
+@keyframes sq-oauth-flow {
+  0% { stroke-dashoffset: 128; opacity: 0; }
+  15% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { stroke-dashoffset: -18; opacity: 0; }
+}
+
 @keyframes sq-emblem-breathe {
   0%, 100% { transform: translateY(0px) scale(1); }
   50% { transform: translateY(-4px) scale(1.018); }
@@ -1275,6 +1319,7 @@
   .quartz .sq-b4-caret,
   .quartz .sq-b4-tile--match,
   .quartz .sq-b4-cursor,
+  .quartz .sq-b5-flow,
   .quartz .sq-b5-emblem,
   .quartz .sq-b6-curve-pink,
   .quartz .sq-b6-curve-blue {
@@ -1297,6 +1342,7 @@
 .quartz[data-force-reduced-motion] .sq-b4-caret,
 .quartz[data-force-reduced-motion] .sq-b4-tile--match,
 .quartz[data-force-reduced-motion] .sq-b4-cursor,
+.quartz[data-force-reduced-motion] .sq-b5-flow,
 .quartz[data-force-reduced-motion] .sq-b5-emblem,
 .quartz[data-force-reduced-motion] .sq-b6-curve-pink,
 .quartz[data-force-reduced-motion] .sq-b6-curve-blue {

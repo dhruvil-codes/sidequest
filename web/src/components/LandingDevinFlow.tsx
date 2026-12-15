@@ -47,7 +47,7 @@ export function LandingDevinFlow({ primaryHref }: LandingDevinFlowProps) {
                   </span>
                   <div className="sq-source-chip-meta">
                     <span className="sq-source-chip-label">github.com/maya</span>
-                    <span className="sq-source-chip-sub">14 repos, TypeScript</span>
+                    <span className="sq-source-chip-sub">14 repos, TS</span>
                   </div>
                 </div>
                 <div className="sq-source-chip">
