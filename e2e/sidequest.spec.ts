@@ -155,9 +155,9 @@ test.describe('Sidequest (88+ Edition) Full E2E Verification', () => {
 
     // Daily Feed | Deep Prep feature bento toggle
     await expect(page.getByRole('heading', { name: 'Verified daily matches' })).toBeVisible();
-    await page.getByRole('button', { name: 'Deep Prep' }).click();
+    await page.getByRole('radio', { name: 'Deep Prep' }).click();
     await expect(page.getByRole('heading', { name: '1-click Deep Prep Brief' })).toBeVisible();
-    await page.getByRole('button', { name: 'Daily Feed' }).click();
+    await page.getByRole('radio', { name: 'Daily Feed' }).click();
     await expect(page.getByRole('heading', { name: 'Verified daily matches' })).toBeVisible();
 
     // OAuth decline flow -> ?declined=1 notice + dismiss
@@ -166,7 +166,7 @@ test.describe('Sidequest (88+ Edition) Full E2E Verification', () => {
     const authNotice = page.getByTestId('auth-notice');
     await expect(authNotice).toBeVisible();
     await expect(authNotice).toContainText('Sign-in was canceled');
-    await authNotice.getByRole('button', { name: 'Dismiss notice' }).click();
+    await authNotice.getByRole('button', { name: 'Dismiss' }).click();
     await expect(authNotice).toBeHidden();
 
     // =========================================================================
@@ -218,7 +218,7 @@ test.describe('Sidequest (88+ Edition) Full E2E Verification', () => {
     await expect(cards).toHaveCount(9);
 
     // Sort by Closing Soon -> soonest deadline (Agentic Web Builders Sprint, 6d) comes first
-    await page.getByRole('button', { name: 'Closing Soon' }).click();
+    await page.getByRole('radio', { name: 'Closing Soon' }).click();
     await expect(cards.first()).toContainText('Agentic Web Builders Sprint 2026');
 
     // Save two cards (24d deadline first, then 6d deadline) and verify Saved tab sorts soonest first
@@ -236,7 +236,7 @@ test.describe('Sidequest (88+ Edition) Full E2E Verification', () => {
     const gitcoinCard = cards.filter({ hasText: 'Open Agent Eval Harness SDK Bounty' });
     await gitcoinCard.getByRole('button', { name: /Hide/i }).click();
     await expect(cards).toHaveCount(8);
-    const toast = page.getByTestId('toast');
+    const toast = page.locator('[data-slot="toast"]').filter({ hasText: 'Hidden' });
     await expect(toast).toBeVisible();
     await toast.getByRole('button', { name: 'Undo' }).click();
     await expect(cards).toHaveCount(9);
@@ -304,9 +304,9 @@ test.describe('Sidequest (88+ Edition) Full E2E Verification', () => {
     expect(creditsAfterGen).toBe(creditsBefore - 100);
 
     // Dismiss transient toast so evidence screenshot has zero overlay obstruction
-    const briefToast = page.getByTestId('toast');
+    const briefToast = page.locator('[data-slot="toast"]').filter({ hasText: 'Deep Prep Brief' });
     if (await briefToast.isVisible()) {
-      await briefToast.getByRole('button', { name: 'Dismiss notification' }).click();
+      await briefToast.getByRole('button', { name: 'Dismiss' }).click();
       await expect(briefToast).toBeHidden();
     }
 
@@ -386,7 +386,9 @@ test.describe('Sidequest (88+ Edition) Full E2E Verification', () => {
     await expect(page.getByTestId('skills-tag').filter({ hasText: 'Zig' })).toHaveCount(0);
 
     await page.getByTestId('save-preferences-btn').click();
-    await expect(page.getByTestId('toast')).toContainText('Preferences saved');
+    await expect(
+      page.locator('[data-slot="toast"]').filter({ hasText: 'Preferences saved' })
+    ).toContainText('Preferences saved');
 
     // Toggle a daily monitor Off -> On
     const firstMonitor = page.getByTestId('monitor-item').first();
