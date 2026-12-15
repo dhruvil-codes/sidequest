@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import './styles/tokens.css';
+import '@/components/quartz/styles.css';
+import './styles/motion.css';
 import { App } from './App';
 
 createRoot(document.getElementById('root')!).render(

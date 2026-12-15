@@ -1,15 +1,46 @@
-import {
-  AlertCircle,
-  Check,
-  ExternalLink,
-  Loader2,
-  Plus,
-  RefreshCw,
-  Trash2,
-  X,
-} from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
+import { Add, Icon, Launch, Renew, TrashCan } from '@/components/quartz/icon';
+import { Alert, AlertDescription } from '@/components/quartz/ui/alert';
+import { Button } from '@/components/quartz/ui/button';
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardMeta,
+  CardTitle,
+} from '@/components/quartz/ui/card';
+import { Chip, ChipGroup } from '@/components/quartz/ui/chip';
+import {
+  DataList,
+  DataListItem,
+  DataListLabel,
+  DataListValue,
+} from '@/components/quartz/ui/data-list';
+import {
+  Dialog,
+  DialogAction,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/quartz/ui/dialog';
+import { Field, FieldLabel, Form } from '@/components/quartz/ui/field';
+import { Input } from '@/components/quartz/ui/input';
+import { Progress } from '@/components/quartz/ui/progress';
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from '@/components/quartz/ui/segmented-control';
+import { NativeSelect, NativeSelectOption } from '@/components/quartz/ui/select';
+import { Skeleton } from '@/components/quartz/ui/skeleton';
+import { Status } from '@/components/quartz/ui/status';
+import { Switch } from '@/components/quartz/ui/switch';
+import { toast } from '@/components/quartz/ui/toast';
 import {
   BUILDER_STAGES,
   CONTEXT_BILLING_URL,
@@ -22,7 +53,6 @@ import {
   type SettingsResponseDTO,
 } from '../../../shared/types';
 import { AppNavbar } from '../components/AppNavbar';
-import { useToast } from '../components/UndoToast';
 import { useSession } from '../context/SessionContext';
 import {
   ApiClientError,
@@ -33,10 +63,12 @@ import {
   updateMonitor,
   updateProfileSettings,
 } from '../lib/api';
+import { CATEGORY_KIND } from '../lib/categoryKind';
 import {
   BUILDER_STAGE_LABELS,
   CATEGORY_PLURAL_LABELS,
   formatRelativeTime,
+  isSafeExternalHttpsUrl,
 } from '../lib/format';
 
 interface TagEditorProps {
@@ -66,33 +98,26 @@ function TagEditor({ label, tags, placeholder, testIdPrefix, onChange }: TagEdit
   };
 
   return (
-    <div>
-      <span className="block text-[13px] font-medium text-[#111315]">{label}</span>
-      <div className="mt-2 flex flex-wrap gap-1.5">
+    <div className="space-y-2">
+      <span className="block type-label text-text-1">{label}</span>
+      <ChipGroup>
         {tags.length === 0 && (
-          <span className="text-[12.5px] text-[#9499A3]">None added yet</span>
+          <span className="type-body-sm text-text-3">None added yet</span>
         )}
         {tags.map((tag) => (
-          <span
+          <Chip
             key={tag}
+            onRemove={() => removeTag(tag)}
             data-testid={`${testIdPrefix}-tag`}
-            className="inline-flex items-center gap-1 rounded-full border border-[#EAECEF] bg-[#F7F8FA] px-3 py-1 text-[12.5px] font-medium text-[#374151]"
           >
-            <span>{tag}</span>
-            <button
-              type="button"
-              onClick={() => removeTag(tag)}
-              aria-label={`Remove ${tag}`}
-              className="rounded-full p-0.5 text-[#6B7280] transition-colors hover:bg-[#EAECEF] hover:text-[#111315] cursor-pointer"
-            >
-              <X className="h-3 w-3" />
-            </button>
-          </span>
+            {tag}
+          </Chip>
         ))}
-      </div>
-      <div className="mt-2 flex gap-2">
-        <input
+      </ChipGroup>
+      <div className="flex gap-2">
+        <Input
           type="text"
+          size="sm"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -104,17 +129,18 @@ function TagEditor({ label, tags, placeholder, testIdPrefix, onChange }: TagEdit
           placeholder={placeholder}
           aria-label={`Add ${label.toLowerCase()}`}
           data-testid={`${testIdPrefix}-input`}
-          className="sq-input flex-1 rounded-[10px] border border-[#EAECEF] bg-white px-3 py-1.5 text-[13px] text-[#111315] placeholder:text-[#9499A3]"
+          className="flex-1"
         />
-        <button
+        <Button
           type="button"
+          variant="secondary"
+          size="sm"
           onClick={addTag}
           data-testid={`${testIdPrefix}-add-btn`}
-          className="inline-flex items-center gap-1 rounded-[10px] border border-[#EAECEF] bg-white px-3 py-1.5 text-[12.5px] font-medium text-[#111315] transition-colors hover:border-[#D5D9E0] hover:bg-[#F7F8FA] cursor-pointer sq-focus"
         >
-          <Plus className="h-3.5 w-3.5" />
+          <Icon icon={Add} size={16} />
           <span>Add</span>
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -130,14 +156,12 @@ export function SettingsPage() {
     markNeedsReconnect,
     disconnect,
   } = useSession();
-  const { showToast } = useToast();
   const navigate = useNavigate();
 
   const [settings, setSettings] = useState<SettingsResponseDTO | null>(null);
   const [fetching, setFetching] = useState(true);
   const [pageError, setPageError] = useState<string | null>(null);
 
-  // Editable Profile & Preferences state
   const [profileUrl, setProfileUrl] = useState('');
   const [skills, setSkills] = useState<string[]>([]);
   const [domains, setDomains] = useState<string[]>([]);
@@ -151,14 +175,12 @@ export function SettingsPage() {
   const [rescanning, setRescanning] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
 
-  // Monitors state
   const [monitors, setMonitors] = useState<MonitorDTO[]>([]);
   const [watchlistUrl, setWatchlistUrl] = useState('');
   const [watchlistLabel, setWatchlistLabel] = useState('');
   const [addingMonitor, setAddingMonitor] = useState(false);
   const [monitorError, setMonitorError] = useState<string | null>(null);
 
-  // Disconnect confirmation
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
 
@@ -200,8 +222,8 @@ export function SettingsPage() {
 
   if (sessionLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-white">
-        <Loader2 className="h-5 w-5 animate-spin text-[#1D85FF]" />
+      <div className="flex min-h-dvh items-center justify-center">
+        <Status status="running">Loading settings</Status>
       </div>
     );
   }
@@ -221,7 +243,7 @@ export function SettingsPage() {
       setSettings((prev) =>
         prev ? { ...prev, profile: res.profile, preferences: res.preferences } : prev
       );
-      showToast({ message: 'Builder profile updated' });
+      toast.success('Builder profile updated');
     } catch (err) {
       setProfileError(err instanceof Error ? err.message : 'Could not save profile tags.');
     }
@@ -268,7 +290,7 @@ export function SettingsPage() {
       setSettings((prev) =>
         prev ? { ...prev, profile: res.profile, preferences: res.preferences } : prev
       );
-      showToast({ message: 'Preferences saved' });
+      toast.success('Preferences saved');
     } catch (err) {
       setProfileError(err instanceof Error ? err.message : 'Could not save preferences.');
     } finally {
@@ -288,7 +310,7 @@ export function SettingsPage() {
       setProjects(res.profile.projects);
       setUsage(res.usage);
       setSettings((prev) => (prev ? { ...prev, profile: res.profile, usage: res.usage } : prev));
-      showToast({ message: 'Profile re-scanned successfully' });
+      toast.success('Profile re-scanned successfully');
     } catch (err) {
       if (err instanceof ApiClientError && err.needsReconnect) {
         markNeedsReconnect();
@@ -308,9 +330,7 @@ export function SettingsPage() {
     try {
       const res = await updateMonitor(monitor.id, nextActive);
       setMonitors((prev) => prev.map((m) => (m.id === monitor.id ? res.monitor : m)));
-      showToast({
-        message: nextActive ? `Resumed ${monitor.label}` : `Paused ${monitor.label}`,
-      });
+      toast(nextActive ? `Resumed ${monitor.label}` : `Paused ${monitor.label}`);
     } catch (err) {
       setMonitors((prev) =>
         prev.map((m) => (m.id === monitor.id ? { ...m, active: monitor.active } : m))
@@ -324,7 +344,7 @@ export function SettingsPage() {
     try {
       const res = await deleteMonitor(monitor.id);
       setMonitors(res.monitors);
-      showToast({ message: `Removed ${monitor.label}` });
+      toast(`Removed ${monitor.label}`);
     } catch (err) {
       setMonitorError(err instanceof Error ? err.message : 'Could not delete monitor.');
     }
@@ -348,14 +368,12 @@ export function SettingsPage() {
       setMonitors(res.monitors);
       setWatchlistUrl('');
       setWatchlistLabel('');
-      showToast({ message: 'Custom watchlist monitor added' });
+      toast.success('Custom watchlist monitor added');
     } catch (err) {
       if (err instanceof ApiClientError && err.needsReconnect) {
         markNeedsReconnect();
       }
-      setMonitorError(
-        err instanceof Error ? err.message : 'Unable to add this watchlist URL.'
-      );
+      setMonitorError(err instanceof Error ? err.message : 'Unable to add this watchlist URL.');
     } finally {
       setAddingMonitor(false);
     }
@@ -365,6 +383,7 @@ export function SettingsPage() {
     setDisconnecting(true);
     try {
       await disconnect();
+      setConfirmDisconnect(false);
       navigate('/', { replace: true });
     } catch (err) {
       setDisconnecting(false);
@@ -376,493 +395,422 @@ export function SettingsPage() {
   const account = settings?.account ?? sessionAccount;
   const maxMonitors = settings?.maxMonitors ?? MAX_MONITORS;
   const atMonitorLimit = monitors.length >= maxMonitors;
-
-  const usagePct = usage
-    ? Math.min(100, Math.round((usage.creditsUsed / Math.max(1, usage.creditsLimit)) * 100))
-    : 0;
+  const billingHref =
+    usage && isSafeExternalHttpsUrl(usage.upgradeUrl) ? usage.upgradeUrl : CONTEXT_BILLING_URL;
 
   return (
-    <div className="min-h-screen bg-white text-[#111315]">
+    <div className="min-h-dvh text-text-1">
       <AppNavbar showTabs={Boolean(account?.onboarded)} />
 
-      <main className="mx-auto max-w-[720px] px-4 py-8 sm:px-6 sm:py-10">
+      <main className="mx-auto max-w-3xl space-y-6 px-(--gutter-sm) py-8 sm:px-(--gutter) sm:py-10">
         <div>
-          <h1 className="text-2xl font-medium leading-[1.15] tracking-[-0.03em] text-[#111315] sm:text-[32px]">
+          <h1 className="type-heading-lg text-text-1">
             Workspace settings,{' '}
-            <span className="text-[#9499A3]">profile, monitors &amp; credits</span>
+            <span className="text-text-3">profile, monitors &amp; credits</span>
           </h1>
-          <p className="mt-2 text-[14px] text-[#6B7280]">
+          <p className="mt-1.5 type-body text-text-2">
             Fine-tune what Sidequest watches for and manage your Context.dev connection.
           </p>
         </div>
 
         {pageError && (
-          <div
-            role="alert"
-            className="mt-6 flex items-start gap-2.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-[13px] text-[#B91C1C]"
-          >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{pageError}</span>
-          </div>
+          <Alert status="fail">
+            <AlertDescription>{pageError}</AlertDescription>
+          </Alert>
         )}
 
         {fetching && !settings ? (
-          <div className="mt-6 space-y-5">
+          <div className="space-y-5">
             {[0, 1, 2].map((i) => (
-              <div
-                key={i}
-                className="h-[220px] animate-pulse rounded-2xl border border-[#EAECEF] bg-[#F7F8FA]"
-              />
+              <Skeleton key={i} className="h-56 w-full" />
             ))}
           </div>
         ) : (
-          <div className="mt-7 space-y-6">
+          <div className="space-y-6">
             {/* Card 1: Builder Profile & Preferences */}
-            <section className="rounded-2xl border border-[#EAECEF] bg-white p-6">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-[#111315]">
-                    Builder profile
-                  </h2>
-                  <p className="mt-0.5 text-[13px] text-[#6B7280]">
-                    Edit your parsed stack and discovery preferences anytime.
-                  </p>
-                </div>
+            <Card>
+              <CardHeader>
+                <CardTitle>
+                  <h2 className="type-heading-xs text-text-1">Builder profile</h2>
+                </CardTitle>
+                <CardDescription>
+                  Edit your parsed stack and discovery preferences anytime.
+                </CardDescription>
                 {settings?.profile?.scannedAt && (
-                  <span className="text-[12px] text-[#9499A3] tabular-nums">
-                    Scanned {formatRelativeTime(settings.profile.scannedAt)}
-                  </span>
+                  <CardMeta>Scanned {formatRelativeTime(settings.profile.scannedAt)}</CardMeta>
                 )}
-              </div>
+              </CardHeader>
 
-              {/* Profile URL + Re-scan */}
-              <div className="mt-5">
-                <label
-                  htmlFor="settings-profile-url"
-                  className="block text-[13px] font-medium text-[#111315]"
-                >
-                  Public profile URL
-                </label>
-                <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-                  <input
-                    id="settings-profile-url"
-                    type="text"
-                    value={profileUrl}
-                    onChange={(e) => setProfileUrl(e.target.value)}
-                    placeholder="https://github.com/yourhandle"
-                    className="sq-input flex-1 rounded-[10px] border border-[#EAECEF] bg-white px-3.5 py-2 text-[13.5px] text-[#111315] placeholder:text-[#9499A3]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void handleRescanProfile()}
-                    disabled={rescanning || Boolean(account?.needsReconnect)}
-                    data-testid="rescan-profile-btn"
-                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[10px] border border-[#EAECEF] bg-white px-4 py-2 text-[13px] font-medium text-[#111315] transition-colors hover:border-[#D5D9E0] hover:bg-[#F7F8FA] disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer sq-focus"
-                  >
-                    <RefreshCw
-                      className={`h-3.5 w-3.5 ${rescanning ? 'animate-spin text-[#1D85FF]' : 'text-[#6B7280]'}`}
+              <CardContent className="gap-6">
+                {profileError && (
+                  <Alert status="fail" size="sm">
+                    <AlertDescription>{profileError}</AlertDescription>
+                  </Alert>
+                )}
+
+                <Field>
+                  <FieldLabel htmlFor="settings-profile-url">Public profile URL</FieldLabel>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <Input
+                      id="settings-profile-url"
+                      type="text"
+                      value={profileUrl}
+                      onChange={(e) => setProfileUrl(e.target.value)}
+                      placeholder="https://github.com/yourhandle"
+                      className="flex-1"
                     />
-                    <span>{rescanning ? 'Re-scanning...' : 'Re-scan profile'}</span>
-                  </button>
-                </div>
-              </div>
-
-              {profileError && (
-                <p role="alert" className="mt-3 text-[12.5px] font-medium text-[#B91C1C]">
-                  {profileError}
-                </p>
-              )}
-
-              {/* Removable / addable tags */}
-              <div className="mt-5 space-y-4 border-t border-[#F1F3F5] pt-5">
-                <TagEditor
-                  label="Skills"
-                  tags={skills}
-                  placeholder="Add a skill (e.g. Rust, WebGL)"
-                  testIdPrefix="skills"
-                  onChange={handleSkillsChange}
-                />
-                <TagEditor
-                  label="Domains"
-                  tags={domains}
-                  placeholder="Add a domain (e.g. DevTools, Climate)"
-                  testIdPrefix="domains"
-                  onChange={handleDomainsChange}
-                />
-                <TagEditor
-                  label="Top Projects"
-                  tags={projects}
-                  placeholder="Add a project or repo name"
-                  testIdPrefix="projects"
-                  onChange={handleProjectsChange}
-                />
-              </div>
-
-              {/* Editable Preferences Form */}
-              <form
-                onSubmit={handleSavePreferences}
-                className="mt-6 space-y-5 border-t border-[#F1F3F5] pt-5"
-              >
-                <div>
-                  <span className="block text-[13px] font-medium text-[#111315]">
-                    Opportunity types
-                  </span>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {OPPORTUNITY_CATEGORIES.map((category) => {
-                      const selected = opportunityTypes.includes(category);
-                      return (
-                        <button
-                          key={category}
-                          type="button"
-                          onClick={() => toggleCategory(category)}
-                          aria-pressed={selected}
-                          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12.5px] font-medium transition-colors cursor-pointer sq-focus ${
-                            selected
-                              ? 'border-[#1D85FF]/30 bg-[#EFF6FF] text-[#1D6FE2]'
-                              : 'border-[#EAECEF] bg-white text-[#6B7280] hover:border-[#D5D9E0] hover:text-[#111315]'
-                          }`}
-                        >
-                          {selected && <Check className="h-3 w-3" />}
-                          <span>{CATEGORY_PLURAL_LABELS[category]}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <span className="block text-[13px] font-medium text-[#111315]">
-                      Builder stage
-                    </span>
-                    <div className="mt-2 grid grid-cols-3 rounded-[10px] border border-[#EAECEF] bg-[#F5F6F8] p-1">
-                      {BUILDER_STAGES.map((stage) => {
-                        const active = builderStage === stage;
-                        return (
-                          <button
-                            key={stage}
-                            type="button"
-                            onClick={() => setBuilderStage(stage)}
-                            className={`rounded-[7px] px-1.5 py-1.5 text-[12px] font-medium transition-all cursor-pointer sq-focus ${
-                              active
-                                ? 'bg-white text-[#111315] shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
-                                : 'text-[#6B7280] hover:text-[#111315]'
-                            }`}
-                          >
-                            {BUILDER_STAGE_LABELS[stage]}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="settings-region"
-                      className="block text-[13px] font-medium text-[#111315]"
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      pending={rescanning}
+                      pendingLabel="Scanning"
+                      disabled={Boolean(account?.needsReconnect)}
+                      onClick={handleRescanProfile}
+                      data-testid="rescan-profile-btn"
                     >
-                      Region / Eligibility
-                    </label>
-                    <select
+                      <Icon icon={Renew} size={16} />
+                      <span>Re-scan profile</span>
+                    </Button>
+                  </div>
+                </Field>
+
+                <div className="space-y-5 border-t border-hair pt-5">
+                  <TagEditor
+                    label="Skills"
+                    tags={skills}
+                    placeholder="Add a skill (e.g. Rust, Zig, PyTorch)"
+                    testIdPrefix="skills"
+                    onChange={handleSkillsChange}
+                  />
+                  <TagEditor
+                    label="Domains"
+                    tags={domains}
+                    placeholder="Add a domain (e.g. Developer Tools, Robotics)"
+                    testIdPrefix="domains"
+                    onChange={handleDomainsChange}
+                  />
+                  <TagEditor
+                    label="Top projects"
+                    tags={projects}
+                    placeholder="Add a project or repo name"
+                    testIdPrefix="projects"
+                    onChange={handleProjectsChange}
+                  />
+                </div>
+
+                <Form
+                  onSubmit={handleSavePreferences}
+                  pending={savingPrefs}
+                  className="border-t border-hair pt-5"
+                >
+                  <div className="space-y-2">
+                    <span className="block type-label text-text-1">Opportunity types</span>
+                    <ChipGroup role="group" aria-label="Preferred opportunity types">
+                      {OPPORTUNITY_CATEGORIES.map((category) => (
+                        <Chip
+                          key={category}
+                          kind={CATEGORY_KIND[category]}
+                          pressed={opportunityTypes.includes(category)}
+                          onPressedChange={() => toggleCategory(category)}
+                        >
+                          {CATEGORY_PLURAL_LABELS[category]}
+                        </Chip>
+                      ))}
+                    </ChipGroup>
+                  </div>
+
+                  <div className="space-y-2">
+                    <span className="block type-label text-text-1">Builder stage</span>
+                    <SegmentedControl
+                      size="sm"
+                      value={builderStage}
+                      onValueChange={(value) => setBuilderStage(value as BuilderStage)}
+                      aria-label="Builder stage"
+                      className="sm:flex sm:w-full sm:*:flex-1"
+                    >
+                      {BUILDER_STAGES.map((stage) => (
+                        <SegmentedControlItem key={stage} value={stage}>
+                          {BUILDER_STAGE_LABELS[stage]}
+                        </SegmentedControlItem>
+                      ))}
+                    </SegmentedControl>
+                  </div>
+
+                  <Field>
+                    <FieldLabel htmlFor="settings-region">Region / eligibility</FieldLabel>
+                    <NativeSelect
                       id="settings-region"
                       value={region}
                       onChange={(e) => setRegion(e.target.value)}
-                      className="sq-input mt-2 w-full rounded-[10px] border border-[#EAECEF] bg-white px-3 py-2 text-[13.5px] text-[#111315]"
+                      className="w-full"
                     >
                       {REGIONS.map((item) => (
-                        <option key={item} value={item}>
+                        <NativeSelectOption key={item} value={item}>
                           {item}
-                        </option>
+                        </NativeSelectOption>
                       ))}
-                    </select>
-                  </div>
-                </div>
+                    </NativeSelect>
+                  </Field>
 
-                <div className="flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={savingPrefs}
-                    data-testid="save-preferences-btn"
-                    className="inline-flex items-center gap-2 rounded-[10px] bg-[#141517] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#23262B] disabled:opacity-55 cursor-pointer sq-focus"
-                  >
-                    {savingPrefs && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                    <span>Save preferences</span>
-                  </button>
-                </div>
-              </form>
-            </section>
+                  <div className="flex justify-end">
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      pending={savingPrefs}
+                      pendingLabel="Saving"
+                      data-testid="save-preferences-btn"
+                    >
+                      Save preferences
+                    </Button>
+                  </div>
+                </Form>
+              </CardContent>
+            </Card>
 
             {/* Card 2: Daily Discovery Monitors */}
-            <section className="rounded-2xl border border-[#EAECEF] bg-white p-6">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-[#111315]">
-                    Daily discovery monitors
-                  </h2>
-                  <p className="mt-0.5 text-[13px] text-[#6B7280]">
-                    Automated morning checks for new open calls and deadline changes.
-                  </p>
-                </div>
-                <span className="rounded-full bg-[#F7F8FA] px-3 py-1 text-[12px] font-medium text-[#374151] tabular-nums">
+            <Card>
+              <CardHeader>
+                <CardTitle>
+                  <h2 className="type-heading-xs text-text-1">Daily discovery monitors</h2>
+                </CardTitle>
+                <CardDescription>
+                  Automated morning checks for new open calls and deadline changes.
+                </CardDescription>
+                <CardMeta>
                   {monitors.length} of {maxMonitors} monitors
-                </span>
-              </div>
+                </CardMeta>
+              </CardHeader>
 
-              <ul className="mt-5 divide-y divide-[#F1F3F5] rounded-xl border border-[#EAECEF]" data-testid="monitors-list">
-                {monitors.length === 0 ? (
-                  <li className="px-4 py-6 text-center text-[13px] text-[#6B7280]">
-                    No active monitors yet. Add a custom portal below or run setup.
-                  </li>
-                ) : (
-                  monitors.map((monitor) => (
-                    <li
-                      key={monitor.id}
-                      data-testid="monitor-item"
-                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`h-2 w-2 shrink-0 rounded-full ${
-                              monitor.active ? 'bg-[#15803D]' : 'bg-[#D5D9E0]'
-                            }`}
-                            aria-hidden="true"
-                          />
-                          <p className="truncate text-[13.5px] font-medium text-[#111315]">
-                            {monitor.label}
-                          </p>
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                              monitor.active
-                                ? 'bg-[#ECFDF3] text-[#15803D]'
-                                : 'bg-[#F3F4F6] text-[#6B7280]'
-                            }`}
-                          >
-                            {monitor.active ? 'Active' : 'Paused'}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 truncate text-[12px] text-[#6B7280] tabular-nums">
-                          Daily schedule · Last run {formatRelativeTime(monitor.lastRunAt)} ·{' '}
-                          {monitor.target}
-                        </p>
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-2">
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={monitor.active}
-                          aria-label={`Toggle ${monitor.label}`}
-                          onClick={() => void handleToggleMonitor(monitor)}
-                          className={`relative inline-flex h-6 w-10 shrink-0 items-center rounded-full transition-colors cursor-pointer sq-focus ${
-                            monitor.active ? 'bg-[#1D85FF]' : 'bg-[#D5D9E0]'
-                          }`}
-                        >
-                          <span
-                            className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform ${
-                              monitor.active ? 'translate-x-5' : 'translate-x-1'
-                            }`}
-                          />
-                        </button>
-
-                        {monitor.kind === 'custom' && (
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteMonitor(monitor)}
-                            aria-label={`Delete ${monitor.label}`}
-                            className="rounded-lg border border-[#EAECEF] p-1.5 text-[#6B7280] transition-colors hover:border-[#FECACA] hover:bg-[#FEF2F2] hover:text-[#B91C1C] cursor-pointer sq-focus"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                      </div>
+              <CardContent className="gap-0 p-0">
+                <ul data-testid="monitors-list">
+                  {monitors.length === 0 ? (
+                    <li className="px-4 py-6 type-body-sm text-text-2">
+                      No active monitors yet. Add a custom portal below or run setup.
                     </li>
-                  ))
-                )}
-              </ul>
+                  ) : (
+                    monitors.map((monitor) => (
+                      <li
+                        key={monitor.id}
+                        data-testid="monitor-item"
+                        className="rule-row flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <p className="truncate type-label text-text-1">{monitor.label}</p>
+                            <Status status={monitor.active ? 'ok' : 'idle'}>
+                              {monitor.active ? 'Active' : 'Paused'}
+                            </Status>
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 type-body-sm text-text-2 data">
+                            <span>Daily schedule</span>
+                            <span>Last run {formatRelativeTime(monitor.lastRunAt)}</span>
+                            <code className="truncate type-code-sm text-text-3">
+                              {monitor.target}
+                            </code>
+                          </div>
+                        </div>
 
-              {/* Add Custom Watchlist URL Form */}
-              <form
-                onSubmit={handleAddMonitor}
-                className="mt-5 rounded-xl border border-[#EAECEF] bg-[#F7F8FA] p-4"
-                noValidate
-              >
-                <p className="text-[13px] font-medium text-[#111315]">Add custom watchlist URL</p>
-                <p className="mt-0.5 text-[12px] text-[#6B7280]">
-                  Monitor any public grant portal, accelerator page, or hackathon board daily.
-                </p>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <Switch
+                            checked={monitor.active}
+                            aria-label={`Toggle ${monitor.label}`}
+                            onCheckedChange={() => void handleToggleMonitor(monitor)}
+                          />
+                          {monitor.kind === 'custom' && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              aria-label={`Delete ${monitor.label}`}
+                              onClick={() => void handleDeleteMonitor(monitor)}
+                            >
+                              <Icon icon={TrashCan} size={16} />
+                            </Button>
+                          )}
+                        </div>
+                      </li>
+                    ))
+                  )}
+                </ul>
 
-                <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-[1.5fr_1fr_auto]">
-                  <input
-                    type="url"
-                    value={watchlistUrl}
-                    onChange={(e) => {
-                      setWatchlistUrl(e.target.value);
-                      if (monitorError) setMonitorError(null);
-                    }}
-                    disabled={atMonitorLimit || Boolean(account?.needsReconnect)}
-                    placeholder="https://grants.example.org/open"
-                    aria-label="Custom watchlist URL"
-                    data-testid="watchlist-url-input"
-                    className="sq-input rounded-[10px] border border-[#EAECEF] bg-white px-3 py-2 text-[13px] text-[#111315] placeholder:text-[#9499A3] disabled:opacity-60"
-                  />
-                  <input
-                    type="text"
-                    value={watchlistLabel}
-                    onChange={(e) => setWatchlistLabel(e.target.value)}
-                    disabled={atMonitorLimit || Boolean(account?.needsReconnect)}
-                    placeholder="Label (optional)"
-                    aria-label="Custom watchlist label"
-                    className="sq-input rounded-[10px] border border-[#EAECEF] bg-white px-3 py-2 text-[13px] text-[#111315] placeholder:text-[#9499A3] disabled:opacity-60"
-                  />
-                  <button
-                    type="submit"
-                    disabled={addingMonitor || atMonitorLimit || Boolean(account?.needsReconnect)}
-                    data-testid="add-monitor-btn"
-                    className="inline-flex items-center justify-center gap-1.5 rounded-[10px] bg-[#141517] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#23262B] disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer sq-focus whitespace-nowrap"
-                  >
-                    {addingMonitor ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Plus className="h-3.5 w-3.5" />
-                    )}
-                    <span>Add monitor</span>
-                  </button>
-                </div>
+                <Form
+                  onSubmit={handleAddMonitor}
+                  pending={addingMonitor}
+                  noValidate
+                  className="rule-top gap-3 px-4 py-4"
+                >
+                  <div>
+                    <p className="type-label text-text-1">Add custom watchlist URL</p>
+                    <p className="mt-0.5 type-body-sm text-text-2">
+                      Monitor any public grant portal, accelerator page, or hackathon board daily.
+                    </p>
+                  </div>
 
-                {atMonitorLimit && (
-                  <p className="mt-2 text-[12px] text-[#6B7280] tabular-nums">
-                    Monitor limit reached ({maxMonitors} of {maxMonitors}). Remove a custom monitor
-                    to add another.
-                  </p>
-                )}
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1.5fr_1fr_auto]">
+                    <Input
+                      type="url"
+                      size="sm"
+                      value={watchlistUrl}
+                      onChange={(e) => {
+                        setWatchlistUrl(e.target.value);
+                        if (monitorError) setMonitorError(null);
+                      }}
+                      disabled={atMonitorLimit || Boolean(account?.needsReconnect)}
+                      placeholder="https://grants.example.org/open"
+                      aria-label="Custom watchlist URL"
+                      data-testid="watchlist-url-input"
+                    />
+                    <Input
+                      type="text"
+                      size="sm"
+                      value={watchlistLabel}
+                      onChange={(e) => setWatchlistLabel(e.target.value)}
+                      disabled={atMonitorLimit || Boolean(account?.needsReconnect)}
+                      placeholder="Label (optional)"
+                      aria-label="Custom watchlist label"
+                    />
+                    <Button
+                      type="submit"
+                      variant="secondary"
+                      size="sm"
+                      pending={addingMonitor}
+                      disabled={atMonitorLimit || Boolean(account?.needsReconnect)}
+                      data-testid="add-monitor-btn"
+                    >
+                      <Icon icon={Add} size={16} />
+                      <span>Add monitor</span>
+                    </Button>
+                  </div>
 
-                {monitorError && (
-                  <p
-                    role="alert"
-                    data-testid="monitor-error"
-                    className="mt-2.5 flex items-center gap-1.5 text-[12.5px] font-medium text-[#B91C1C]"
-                  >
-                    <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                    <span>{monitorError}</span>
-                  </p>
-                )}
-              </form>
-            </section>
+                  {atMonitorLimit && (
+                    <p className="type-body-sm text-text-2 data">
+                      Monitor limit reached ({maxMonitors} of {maxMonitors}). Remove a custom
+                      monitor to add another.
+                    </p>
+                  )}
+
+                  {monitorError && (
+                    <Alert status="fail" size="sm" data-testid="monitor-error">
+                      <AlertDescription>{monitorError}</AlertDescription>
+                    </Alert>
+                  )}
+                </Form>
+              </CardContent>
+            </Card>
 
             {/* Card 3: Context.dev Account & Credits */}
-            <section className="rounded-2xl border border-[#EAECEF] bg-white p-6">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-[#111315]">
-                    Context.dev account &amp; credits
-                  </h2>
-                  <p className="mt-1 text-[13.5px] text-[#374151]">
-                    {account?.userName || 'Connected Builder'}
-                    {account?.userEmail ? ` (${account.userEmail})` : ''}
-                  </p>
-                  <p className="text-[12.5px] text-[#6B7280]">
-                    Workspace: {account?.orgName || 'Context.dev Workspace'}
-                  </p>
-                </div>
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-medium ${
-                    account?.needsReconnect
-                      ? 'bg-[#FEF9E7] text-[#B7791F]'
-                      : 'bg-[#ECFDF3] text-[#15803D]'
-                  }`}
-                >
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      account?.needsReconnect ? 'bg-[#B7791F]' : 'bg-[#15803D]'
-                    }`}
-                  />
-                  <span>{account?.needsReconnect ? 'Needs reconnect' : 'Connected'}</span>
-                </span>
-              </div>
+            <Card>
+              <CardHeader>
+                <CardTitle>
+                  <h2 className="type-heading-xs text-text-1">Context.dev account &amp; credits</h2>
+                </CardTitle>
+                <CardAction>
+                  <Status status={account?.needsReconnect ? 'warn' : 'ok'}>
+                    {account?.needsReconnect ? 'Needs reconnect' : 'Connected'}
+                  </Status>
+                </CardAction>
+              </CardHeader>
 
-              {/* Live credit usage progress bar */}
-              {usage && (
-                <div className="mt-5 rounded-xl border border-[#EAECEF] bg-[#F7F8FA] p-4">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2 tabular-nums">
-                    <p className="text-[14px] font-semibold text-[#111315]">
-                      {usage.creditsRemaining.toLocaleString('en-US')} credits remaining
-                    </p>
-                    <p className="text-[12.5px] text-[#6B7280]">
-                      {usage.creditsUsed.toLocaleString('en-US')} of{' '}
-                      {usage.creditsLimit.toLocaleString('en-US')} credits used this billing cycle
-                    </p>
-                  </div>
+              <CardContent className="gap-5">
+                <DataList orientation="horizontal" size="sm">
+                  <DataListItem>
+                    <DataListLabel>Account</DataListLabel>
+                    <DataListValue>
+                      {account?.userName || 'Connected Builder'}
+                      {account?.userEmail ? ` (${account.userEmail})` : ''}
+                    </DataListValue>
+                  </DataListItem>
+                  <DataListItem>
+                    <DataListLabel>Workspace</DataListLabel>
+                    <DataListValue>{account?.orgName || 'Context.dev Workspace'}</DataListValue>
+                  </DataListItem>
+                </DataList>
 
-                  <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-[#EAECEF]">
-                    <div
-                      className={`h-full rounded-full transition-all ${
-                        usage.lowCreditWarning ? 'bg-[#D97706]' : 'bg-[#1D85FF]'
-                      }`}
-                      style={{ width: `${usagePct}%` }}
+                {usage && (
+                  <div className="space-y-3 border-y border-hair py-4">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 data">
+                      <p className="type-label text-text-1">
+                        {usage.creditsRemaining.toLocaleString('en-US')} credits remaining
+                      </p>
+                      <p className="type-body-sm text-text-2">
+                        {usage.creditsUsed.toLocaleString('en-US')} of{' '}
+                        {usage.creditsLimit.toLocaleString('en-US')} credits used this billing cycle
+                      </p>
+                    </div>
+
+                    <Progress
+                      mode="meter"
+                      value={usage.creditsUsed}
+                      max={usage.creditsLimit}
+                      warnAt={0.85}
+                      failAt={1}
+                      aria-label="Monthly credit usage"
                     />
-                  </div>
 
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
-                    <span className="text-[#6B7280]">Plan: {usage.planName}</span>
-                    <a
-                      href={usage.upgradeUrl || CONTEXT_BILLING_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 font-medium text-[#111315] transition-colors hover:text-[#1D85FF]"
-                    >
-                      <span>Manage plan &amp; credits on Context.dev</span>
-                      <ExternalLink className="h-3.5 w-3.5" />
-                    </a>
-                  </div>
-                </div>
-              )}
-
-              {/* Danger Zone: Disconnect */}
-              <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-[#F1F3F5] pt-5">
-                <div>
-                  <p className="text-[13.5px] font-medium text-[#111315]">Disconnect Context.dev</p>
-                  <p className="text-[12.5px] text-[#6B7280]">
-                    Revokes OAuth tokens, removes monitors, and clears your Sidequest workspace.
-                  </p>
-                </div>
-
-                {!confirmDisconnect ? (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDisconnect(true)}
-                    data-testid="disconnect-btn"
-                    className="rounded-[10px] border border-[#FECACA] bg-[#FEF2F2] px-4 py-2 text-[13px] font-medium text-[#B91C1C] transition-colors hover:bg-[#FEE2E2] cursor-pointer sq-focus"
-                  >
-                    Disconnect Context.dev
-                  </button>
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDisconnect(false)}
-                      disabled={disconnecting}
-                      className="rounded-[10px] border border-[#EAECEF] bg-white px-3.5 py-2 text-[13px] font-medium text-[#374151] hover:border-[#D5D9E0] cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDisconnect()}
-                      disabled={disconnecting}
-                      data-testid="confirm-disconnect-btn"
-                      className="inline-flex items-center gap-1.5 rounded-[10px] bg-[#B91C1C] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#991B1B] disabled:opacity-55 cursor-pointer sq-focus"
-                    >
-                      {disconnecting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                      <span>Confirm disconnect</span>
-                    </button>
+                    <div className="flex flex-wrap items-center justify-between gap-2 type-body-sm">
+                      <span className="text-text-2">Plan: {usage.planName}</span>
+                      <a
+                        href={billingHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 type-label text-text-1 underline underline-offset-4"
+                      >
+                        <span>Manage plan &amp; credits on Context.dev</span>
+                        <Icon icon={Launch} size={12} />
+                      </a>
+                    </div>
                   </div>
                 )}
-              </div>
-            </section>
+
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <p className="type-label text-text-1">Disconnect Context.dev</p>
+                    <p className="mt-0.5 type-body-sm text-text-2">
+                      Revokes OAuth tokens, removes monitors, and clears your Sidequest workspace.
+                    </p>
+                  </div>
+
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    data-testid="disconnect-btn"
+                    onClick={() => setConfirmDisconnect(true)}
+                  >
+                    Disconnect Context.dev
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
           </div>
         )}
       </main>
+
+      <Dialog
+        role="alertdialog"
+        open={confirmDisconnect}
+        onOpenChange={setConfirmDisconnect}
+      >
+        <DialogContent size="sm">
+          <DialogHeader>
+            <DialogTitle>Disconnect Context.dev?</DialogTitle>
+            <DialogDescription>
+              Revokes OAuth tokens, removes monitors, and clears your Sidequest workspace.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose render={<Button variant="secondary" />}>Cancel</DialogClose>
+            <DialogAction
+              variant="destructive"
+              pending={disconnecting}
+              pendingLabel="Disconnecting"
+              data-testid="confirm-disconnect-btn"
+              onAction={handleDisconnect}
+            >
+              Confirm disconnect
+            </DialogAction>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -1,13 +1,32 @@
-import {
-  ArrowRight,
-  Bookmark,
-  EyeOff,
-  Loader2,
-  RefreshCw,
-  SlidersHorizontal,
-} from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
+import { Bookmark, Icon, Renew, ViewOff } from '@/components/quartz/icon';
+import { Alert, AlertDescription } from '@/components/quartz/ui/alert';
+import { Badge } from '@/components/quartz/ui/badge';
+import { Button } from '@/components/quartz/ui/button';
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardFooter,
+  CardHeader,
+} from '@/components/quartz/ui/card';
+import { Chip, ChipGroup } from '@/components/quartz/ui/chip';
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from '@/components/quartz/ui/empty-state';
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from '@/components/quartz/ui/segmented-control';
+import { NativeSelect, NativeSelectOption } from '@/components/quartz/ui/select';
+import { Skeleton } from '@/components/quartz/ui/skeleton';
+import { Status } from '@/components/quartz/ui/status';
+import { toast } from '@/components/quartz/ui/toast';
 import {
   APPLICATION_STATUSES,
   OPPORTUNITY_CATEGORIES,
@@ -17,9 +36,7 @@ import {
   type OpportunityCategory,
 } from '../../../shared/types';
 import { AppNavbar, type FeedTabKey } from '../components/AppNavbar';
-import { CategoryPill, SemanticPill } from '../components/CategoryPill';
 import { OrgLogoBadge } from '../components/OrgLogoBadge';
-import { useToast } from '../components/UndoToast';
 import { useSession } from '../context/SessionContext';
 import {
   ApiClientError,
@@ -27,8 +44,10 @@ import {
   refreshFeed,
   updateOpportunity,
 } from '../lib/api';
+import { CATEGORY_KIND } from '../lib/categoryKind';
 import {
   APPLICATION_STATUS_LABELS,
+  CATEGORY_LABELS,
   CATEGORY_PLURAL_LABELS,
   formatDeadlineSummary,
   formatRelativeTime,
@@ -44,7 +63,6 @@ function parseTabParam(raw: string | null): FeedTabKey {
 
 export function FeedPage() {
   const { loading, authenticated, account, setUsage, markNeedsReconnect } = useSession();
-  const { showToast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const activeTab = parseTabParam(searchParams.get('tab'));
@@ -92,8 +110,8 @@ export function FeedPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-white">
-        <Loader2 className="h-5 w-5 animate-spin text-[#1D85FF]" />
+      <div className="flex min-h-dvh items-center justify-center">
+        <Status status="running">Loading feed</Status>
       </div>
     );
   }
@@ -132,9 +150,9 @@ export function FeedPage() {
       if (result.updatedCount > 0) {
         parts.push(`${result.updatedCount} updated`);
       }
-      showToast({
-        message: parts.length > 0 ? `Feed refreshed: ${parts.join(', ')}` : 'Feed is up to date',
-      });
+      toast.success(
+        parts.length > 0 ? `Feed refreshed: ${parts.join(', ')}` : 'Feed is up to date'
+      );
     } catch (err) {
       if (err instanceof ApiClientError && err.needsReconnect) {
         markNeedsReconnect();
@@ -147,7 +165,6 @@ export function FeedPage() {
 
   const handleToggleSave = async (item: OpportunityCardDTO) => {
     const nextSaved = !item.saved;
-    // Optimistic update
     setData((prev) => {
       if (!prev) return prev;
       const nextItems =
@@ -166,7 +183,7 @@ export function FeedPage() {
 
     try {
       await updateOpportunity(item.id, { saved: nextSaved });
-      showToast({ message: nextSaved ? 'Saved to your shortlist' : 'Removed from Saved' });
+      toast(nextSaved ? 'Saved to your shortlist' : 'Removed from Saved');
     } catch (err) {
       void loadFeed({ silent: true });
       setErrorMsg(err instanceof Error ? err.message : 'Could not update saved state.');
@@ -174,7 +191,6 @@ export function FeedPage() {
   };
 
   const handleHide = async (item: OpportunityCardDTO) => {
-    // Immediately dismiss from current list
     setData((prev) => {
       if (!prev) return prev;
       return {
@@ -191,16 +207,15 @@ export function FeedPage() {
 
     try {
       await updateOpportunity(item.id, { hidden: true });
-      showToast({
-        message: `Hidden "${item.title}"`,
-        actionLabel: 'Undo',
-        onAction: async () => {
-          try {
-            await updateOpportunity(item.id, { hidden: false });
-            await loadFeed({ silent: true });
-          } catch {
-            await loadFeed({ silent: true });
-          }
+      const toastId = toast(`Hidden "${item.title}"`, {
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            toast.dismiss(toastId);
+            void updateOpportunity(item.id, { hidden: false })
+              .then(() => loadFeed({ silent: true }))
+              .catch(() => loadFeed({ silent: true }));
+          },
         },
       });
     } catch {
@@ -221,7 +236,7 @@ export function FeedPage() {
 
     try {
       await updateOpportunity(item.id, { applied: true, applicationStatus: nextStatus });
-      showToast({ message: `Status updated to ${APPLICATION_STATUS_LABELS[nextStatus]}` });
+      toast.success(`Status updated to ${APPLICATION_STATUS_LABELS[nextStatus]}`);
     } catch {
       void loadFeed({ silent: true });
     }
@@ -245,351 +260,300 @@ export function FeedPage() {
         : `${counts.applied} active ${counts.applied === 1 ? 'application' : 'applications'}`;
 
   return (
-    <div className="min-h-screen bg-white text-[#111315]">
-      <AppNavbar
-        activeTab={activeTab}
-        counts={counts}
-        onSelectTab={handleSelectTab}
-      />
+    <div className="min-h-dvh text-text-1">
+      <AppNavbar activeTab={activeTab} counts={counts} onSelectTab={handleSelectTab} />
 
-      <main className="mx-auto max-w-[1080px] px-4 py-8 sm:px-6 sm:py-10">
-        {/* Compact Header Row */}
+      <main className="mx-auto max-w-(--container) px-(--gutter-sm) py-8 sm:px-(--gutter) sm:py-10">
+        {/* Header Row */}
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-          <div>
-            <h1 className="text-2xl font-medium leading-[1.15] tracking-[-0.03em] text-[#111315] sm:text-[32px]">
+          <div className="space-y-1.5">
+            <h1 className="type-heading-lg text-text-1">
               {headingPrimary}{' '}
-              <span className="text-[#9499A3] tabular-nums">{headingSecondary}</span>
+              <span className="text-text-3 data">{headingSecondary}</span>
             </h1>
-            <div className="mt-2 flex items-center gap-2 text-[12.5px] text-[#6B7280] tabular-nums">
-              <span className="h-2 w-2 rounded-full bg-[#15803D]" aria-hidden="true" />
-              <span>Last synced {formatRelativeTime(data?.lastSyncedAt)}</span>
-            </div>
+            <Status status="ok">
+              Last synced {formatRelativeTime(data?.lastSyncedAt)}
+            </Status>
           </div>
 
           <div className="shrink-0">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="sm"
+              pending={refreshing}
+              pendingLabel="Refreshing"
+              disabled={Boolean(account?.needsReconnect)}
               onClick={handleRefresh}
-              disabled={refreshing || Boolean(account?.needsReconnect)}
               data-testid="refresh-feed-btn"
-              className="inline-flex items-center gap-2 rounded-[10px] border border-[#EAECEF] bg-white px-4 py-2 text-[13px] font-medium text-[#111315] transition-colors hover:border-[#D5D9E0] hover:bg-[#F7F8FA] disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer sq-focus"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin text-[#1D85FF]' : 'text-[#6B7280]'}`} />
-              <span>{refreshing ? 'Refreshing...' : 'Refresh feed'}</span>
-            </button>
+              <Icon icon={Renew} size={16} />
+              <span>Refresh feed</span>
+            </Button>
           </div>
         </div>
 
-        {/* Category filter & sort row on For You and Saved */}
+        {/* Category Filter & Sort Toolbar */}
         {activeTab !== 'applied' && (
-          <div className="mt-6 flex flex-col justify-between gap-3 border-y border-[#EAECEF] py-3.5 lg:flex-row lg:items-center">
-            <div
-              role="group"
-              aria-label="Filter by category"
-              className="flex flex-wrap items-center gap-1.5"
-            >
-              <button
-                type="button"
-                onClick={() => setCategory('all')}
-                aria-pressed={category === 'all'}
-                className={`rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-colors cursor-pointer sq-focus ${
-                  category === 'all'
-                    ? 'bg-[#111315] text-white'
-                    : 'bg-[#F7F8FA] text-[#6B7280] hover:bg-[#EAECEF]/70 hover:text-[#111315]'
-                }`}
+          <div className="mt-6 flex flex-col justify-between gap-3 border-y border-hair py-3 lg:flex-row lg:items-center">
+            <ChipGroup role="group" aria-label="Filter by category">
+              <Chip
+                pressed={category === 'all'}
+                onPressedChange={() => setCategory('all')}
               >
                 All
-              </button>
-              {OPPORTUNITY_CATEGORIES.map((cat) => {
-                const selected = category === cat;
-                return (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setCategory(cat)}
-                    aria-pressed={selected}
-                    className={`rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-colors cursor-pointer sq-focus ${
-                      selected
-                        ? 'bg-[#111315] text-white'
-                        : 'bg-[#F7F8FA] text-[#6B7280] hover:bg-[#EAECEF]/70 hover:text-[#111315]'
-                    }`}
-                  >
-                    {CATEGORY_PLURAL_LABELS[cat]}
-                  </button>
-                );
-              })}
-            </div>
+              </Chip>
+              {OPPORTUNITY_CATEGORIES.map((cat) => (
+                <Chip
+                  key={cat}
+                  kind={CATEGORY_KIND[cat]}
+                  pressed={category === cat}
+                  onPressedChange={() => setCategory(cat)}
+                >
+                  {CATEGORY_PLURAL_LABELS[cat]}
+                </Chip>
+              ))}
+            </ChipGroup>
 
-            <div className="inline-flex self-start rounded-full border border-[#EAECEF] bg-[#F5F6F8] p-0.5 lg:self-auto">
-              {(
-                [
-                  { key: 'best_match', label: 'Best Match' },
-                  { key: 'closing_soon', label: 'Closing Soon' },
-                ] as const
-              ).map((opt) => {
-                const active = activeSort === opt.key;
-                return (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    onClick={() => handleSetSort(opt.key)}
-                    aria-pressed={active}
-                    className={`rounded-full px-3 py-1 text-[12px] font-medium transition-all cursor-pointer sq-focus ${
-                      active
-                        ? 'bg-white text-[#111315] shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
-                        : 'text-[#6B7280] hover:text-[#111315]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
+            <SegmentedControl
+              size="sm"
+              value={activeSort}
+              onValueChange={(value) => handleSetSort(value as SortKey)}
+              aria-label="Sort opportunities"
+              className="self-start lg:self-auto"
+            >
+              <SegmentedControlItem value="best_match">Best Match</SegmentedControlItem>
+              <SegmentedControlItem value="closing_soon">Closing Soon</SegmentedControlItem>
+            </SegmentedControl>
           </div>
         )}
 
-        {/* Error banner */}
         {errorMsg && (
-          <div
-            role="alert"
-            className="mt-6 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-[13px] text-[#B91C1C]"
-          >
-            {errorMsg}
+          <div className="mt-6">
+            <Alert status="fail">
+              <AlertDescription>{errorMsg}</AlertDescription>
+            </Alert>
           </div>
         )}
 
-        {/* Loading skeleton */}
         {fetching && !data ? (
           <div className="mt-6 grid grid-cols-1 gap-5 md:grid-cols-2">
-            {[0, 1, 2, 3].map((i) => (
-              <div
-                key={i}
-                className="h-[250px] animate-pulse rounded-2xl border border-[#EAECEF] bg-[#F7F8FA]"
-              />
+            {[0, 1, 2, 3].map((idx) => (
+              <Skeleton key={idx} className="h-56 w-full" />
             ))}
           </div>
         ) : items.length === 0 ? (
-          /* Thoughtful Empty States */
-          <div
-            data-testid="feed-empty-state"
-            className="mt-8 rounded-2xl border border-[#EAECEF] bg-[#F7F8FA] px-6 py-14 text-center"
-          >
-            <div className="mx-auto inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#EAECEF] bg-white text-[#6B7280]">
-              <SlidersHorizontal className="h-4 w-4" />
-            </div>
-            <h2 className="mt-4 text-[17px] font-semibold tracking-[-0.015em] text-[#111315]">
-              {activeTab === 'saved'
-                ? 'No saved opportunities yet'
-                : activeTab === 'applied'
-                  ? 'No applications tracked yet'
-                  : category !== 'all'
-                    ? `No open ${CATEGORY_PLURAL_LABELS[category].toLowerCase()} right now`
-                    : 'No verified opportunities in your feed'}
-            </h2>
-            <p className="mx-auto mt-1.5 max-w-[420px] text-[13.5px] text-[#6B7280]">
-              {activeTab === 'saved'
-                ? 'Bookmark promising grants, credits, or hackathons from For You to track their closing dates here.'
-                : activeTab === 'applied'
-                  ? 'Open any opportunity brief and click Mark as Applied to track your status from drafting to won.'
-                  : category !== 'all'
-                    ? 'Try viewing all categories or refresh your feed to check for new open programs.'
-                    : 'Run a live refresh to scan for newly opened grants, startup credits, and hackathons.'}
-            </p>
-            <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-              {category !== 'all' && activeTab !== 'applied' && (
-                <button
-                  type="button"
-                  onClick={() => setCategory('all')}
-                  className="rounded-[10px] border border-[#EAECEF] bg-white px-4 py-2 text-[13px] font-medium text-[#111315] transition-colors hover:border-[#D5D9E0] cursor-pointer"
-                >
-                  Reset filters
-                </button>
-              )}
-              {activeTab !== 'for_you' ? (
-                <button
-                  type="button"
-                  onClick={() => handleSelectTab('for_you')}
-                  className="rounded-[10px] bg-[#141517] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#23262B] cursor-pointer"
-                >
-                  Browse For You
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleRefresh}
-                  disabled={refreshing}
-                  className="rounded-[10px] bg-[#141517] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#23262B] disabled:opacity-55 cursor-pointer"
-                >
-                  Refresh feed
-                </button>
-              )}
-            </div>
+          <div className="mt-8">
+            <Empty data-testid="feed-empty-state">
+              <EmptyHeader>
+                <EmptyTitle>
+                  {activeTab === 'saved'
+                    ? 'No saved opportunities yet'
+                    : activeTab === 'applied'
+                      ? 'No applications tracked yet'
+                      : category !== 'all'
+                        ? `No open ${CATEGORY_PLURAL_LABELS[category].toLowerCase()} right now`
+                        : 'No verified opportunities in your feed'}
+                </EmptyTitle>
+                <EmptyDescription>
+                  {activeTab === 'saved'
+                    ? 'Bookmark promising grants, credits, or hackathons from For You to track their closing dates here.'
+                    : activeTab === 'applied'
+                      ? 'Open any opportunity brief and click Mark as Applied to track your status from drafting to won.'
+                      : category !== 'all'
+                        ? 'Try viewing all categories or refresh your feed to check for new open programs.'
+                        : 'Run a live refresh to scan for newly opened grants, startup credits, and hackathons.'}
+                </EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                {category !== 'all' && activeTab !== 'applied' && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setCategory('all')}
+                  >
+                    Reset filters
+                  </Button>
+                )}
+                {activeTab !== 'for_you' ? (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => handleSelectTab('for_you')}
+                  >
+                    Browse For You
+                  </Button>
+                ) : (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    pending={refreshing}
+                    onClick={handleRefresh}
+                  >
+                    Refresh feed
+                  </Button>
+                )}
+              </EmptyContent>
+            </Empty>
           </div>
         ) : activeTab === 'applied' ? (
-          /* Applied Tab Compact Tracker Rows */
-          <div className="mt-6 space-y-3" data-testid="applied-list">
-            {items.map((item) => {
-              const deadline = formatDeadlineSummary(item);
-              return (
-                <article
-                  key={item.id}
-                  data-testid="applied-row"
-                  className="flex flex-col justify-between gap-4 rounded-2xl border border-[#EAECEF] bg-white p-5 transition-colors hover:border-[#D5D9E0] sm:flex-row sm:items-center"
-                >
-                  <div className="flex min-w-0 items-start gap-3.5">
-                    <OrgLogoBadge brand={item.brand} organization={item.organization} />
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[12.5px] font-medium text-[#6B7280]">
-                          {item.organization}
-                        </span>
-                        <CategoryPill category={item.category} />
-                        <SemanticPill tone={deadline.tone} className="tabular-nums">
-                          {deadline.text}
-                        </SemanticPill>
+          <div key={activeTab} data-motion="reveal" className="mt-6">
+            <Card data-testid="applied-list">
+              {items.map((item) => {
+                const deadline = formatDeadlineSummary(item);
+                return (
+                  <article
+                    key={item.id}
+                    data-testid="applied-row"
+                    className="rule-row flex flex-col justify-between gap-4 px-5 py-4 sm:flex-row sm:items-center"
+                  >
+                    <div className="flex min-w-0 items-start gap-3">
+                      <OrgLogoBadge brand={item.brand} organization={item.organization} />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="type-body-sm text-text-2">{item.organization}</span>
+                          <Badge
+                            kind={CATEGORY_KIND[item.category]}
+                            label={CATEGORY_LABELS[item.category]}
+                          />
+                          <Badge status={deadline.tone === 'amber' ? 'warn' : undefined}>
+                            <span className="data">{deadline.text}</span>
+                          </Badge>
+                        </div>
+                        <h2 className="mt-1 truncate type-heading-xs text-text-1">{item.title}</h2>
                       </div>
-                      <h2 className="mt-1 truncate text-[16px] font-semibold tracking-[-0.015em] text-[#111315]">
-                        {item.title}
-                      </h2>
                     </div>
-                  </div>
 
-                  <div className="flex shrink-0 flex-wrap items-center gap-2.5 sm:flex-nowrap">
-                    <label className="sr-only" htmlFor={`status-${item.id}`}>
-                      Application status for {item.title}
-                    </label>
-                    <select
-                      id={`status-${item.id}`}
-                      value={item.applicationStatus}
-                      onChange={(e) =>
-                        void handleStatusChange(item, e.target.value as ApplicationStatus)
-                      }
-                      aria-label={`Application status for ${item.title}`}
-                      className="sq-input rounded-[10px] border border-[#EAECEF] bg-[#F7F8FA] px-3 py-1.5 text-[13px] font-medium text-[#111315] cursor-pointer"
-                    >
-                      {APPLICATION_STATUSES.map((st) => (
-                        <option key={st} value={st}>
-                          {APPLICATION_STATUS_LABELS[st]}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="flex shrink-0 flex-wrap items-center gap-2 sm:flex-nowrap">
+                      <NativeSelect
+                        id={`status-${item.id}`}
+                        size="sm"
+                        value={item.applicationStatus}
+                        onChange={(e) =>
+                          void handleStatusChange(item, e.target.value as ApplicationStatus)
+                        }
+                        aria-label={`Application status for ${item.title}`}
+                      >
+                        {APPLICATION_STATUSES.map((st) => (
+                          <NativeSelectOption key={st} value={st}>
+                            {APPLICATION_STATUS_LABELS[st]}
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
 
-                    <Link
-                      to={`/opportunity/${encodeURIComponent(item.id)}`}
-                      className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#EAECEF] bg-white px-3.5 py-1.5 text-[13px] font-medium text-[#111315] transition-colors hover:border-[#D5D9E0] hover:bg-[#F7F8FA] sq-focus"
-                    >
-                      <span>Open brief</span>
-                      <ArrowRight className="h-3.5 w-3.5 text-[#6B7280]" />
-                    </Link>
-                  </div>
-                </article>
-              );
-            })}
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        nativeButton={false}
+                      role="link"
+                        render={<Link to={`/opportunity/${encodeURIComponent(item.id)}`} />}
+                      >
+                        Open brief
+                      </Button>
+                    </div>
+                  </article>
+                );
+              })}
+            </Card>
           </div>
         ) : (
-          /* For You & Saved: Clean 2-Column Card Grid with strictly 6 elements */
           <div
+            key={`${activeTab}-${category}-${activeSort}`}
+            data-motion="reveal"
             data-testid="opportunity-grid"
             className="mt-6 grid grid-cols-1 gap-5 md:grid-cols-2"
           >
             {items.map((item) => {
               const deadline = formatDeadlineSummary(item);
               return (
-                <article
+                <Card
                   key={item.id}
-                  data-testid="opportunity-card"
-                  className="flex flex-col justify-between rounded-2xl border border-[#EAECEF] bg-white p-5 transition-colors hover:border-[#D5D9E0]"
+                  render={<article data-testid="opportunity-card" />}
+                  className="justify-between"
                 >
                   <div>
-                    {/* 1. Top row: Org Brand Badge + Org Name + Category Pill + Updated pill */}
-                    <div className="flex items-center justify-between gap-2">
+                    <CardHeader>
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <OrgLogoBadge brand={item.brand} organization={item.organization} />
-                        <span className="truncate text-[13px] font-medium text-[#6B7280]">
+                        <OrgLogoBadge
+                          brand={item.brand}
+                          organization={item.organization}
+                          size="sm"
+                        />
+                        <span className="truncate type-body-sm text-text-2">
                           {item.organization}
                         </span>
                       </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        {item.hasUpdate && <SemanticPill tone="info">Updated</SemanticPill>}
-                        <CategoryPill category={item.category} />
-                      </div>
-                    </div>
+                      <CardAction>
+                        {item.hasUpdate && <Badge kind="run" label="Updated" />}
+                        <Badge
+                          kind={CATEGORY_KIND[item.category]}
+                          label={CATEGORY_LABELS[item.category]}
+                        />
+                      </CardAction>
+                    </CardHeader>
 
-                    {/* 2. Title */}
-                    <h2 className="mt-3.5 line-clamp-2 text-[18px] font-semibold leading-[1.3] tracking-[-0.018em] text-[#111315]">
-                      <Link
-                        to={`/opportunity/${encodeURIComponent(item.id)}`}
-                        className="hover:text-[#1D85FF] transition-colors sq-focus rounded-sm"
-                      >
-                        {item.title}
-                      </Link>
-                    </h2>
-
-                    {/* 3. #F7F8FA Value & Deadline Strip */}
-                    <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F7F8FA] px-3.5 py-2.5">
-                      <span className="text-[14px] font-semibold text-[#111315] tabular-nums">
-                        {item.valueDisplay}
-                      </span>
-                      <SemanticPill tone={deadline.tone} className="tabular-nums">
-                        {deadline.text}
-                      </SemanticPill>
-                    </div>
-
-                    {/* 4. Why it fits you (1 crisp line) */}
-                    <p className="mt-3.5 line-clamp-1 text-[13.5px] text-[#6B7280]">
-                      {item.whyItFits}
-                    </p>
-
-                    {/* 5. Eligibility pills (max 3) */}
-                    <div className="mt-3 flex flex-wrap gap-1.5">
-                      {item.eligibilityPills.slice(0, 3).map((pill) => (
-                        <span
-                          key={pill}
-                          className="rounded-full bg-[#F5F6F8] px-2.5 py-0.5 text-[11.5px] font-medium text-[#374151]"
+                    <CardContent className="gap-3">
+                      <h2 className="line-clamp-2 type-heading-sm text-text-1">
+                        <Link
+                          to={`/opportunity/${encodeURIComponent(item.id)}`}
+                          className="underline-offset-4 hover:underline"
                         >
-                          {pill}
-                        </span>
-                      ))}
-                    </div>
+                          {item.title}
+                        </Link>
+                      </h2>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-y border-hair py-2.5">
+                        <span className="type-label text-text-1 data">{item.valueDisplay}</span>
+                        <Badge status={deadline.tone === 'amber' ? 'warn' : undefined}>
+                          <span className="data">{deadline.text}</span>
+                        </Badge>
+                      </div>
+
+                      <p className="line-clamp-1 type-body-sm text-text-2">{item.whyItFits}</p>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {item.eligibilityPills.slice(0, 3).map((pill) => (
+                          <Badge key={pill} size="sm">
+                            {pill}
+                          </Badge>
+                        ))}
+                      </div>
+                    </CardContent>
                   </div>
 
-                  {/* 6. Footer actions */}
-                  <div className="mt-5 flex items-center justify-between border-t border-[#F1F3F5] pt-3.5">
-                    <Link
-                      to={`/opportunity/${encodeURIComponent(item.id)}`}
-                      className="inline-flex items-center gap-1.5 text-[13.5px] font-medium text-[#111315] transition-colors hover:text-[#1D85FF] sq-focus rounded-md"
+                  <CardFooter className="justify-between">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      nativeButton={false}
+                      role="link"
+                      render={<Link to={`/opportunity/${encodeURIComponent(item.id)}`} />}
                     >
-                      <span>Open brief</span>
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </Link>
+                      Open brief
+                    </Button>
 
                     <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        pressed={item.saved}
                         onClick={() => void handleToggleSave(item)}
-                        aria-pressed={item.saved}
-                        className={`inline-flex items-center gap-1.5 rounded-[9px] border px-2.5 py-1.5 text-[12.5px] font-medium transition-colors cursor-pointer sq-focus ${
-                          item.saved
-                            ? 'border-[#1D85FF]/30 bg-[#EFF6FF] text-[#1D6FE2]'
-                            : 'border-[#EAECEF] bg-white text-[#6B7280] hover:border-[#D5D9E0] hover:text-[#111315]'
-                        }`}
                       >
-                        <Bookmark className={`h-3.5 w-3.5 ${item.saved ? 'fill-current' : ''}`} />
+                        <Icon icon={Bookmark} size={16} />
                         <span>{item.saved ? 'Saved' : 'Save'}</span>
-                      </button>
+                      </Button>
 
-                      <button
-                        type="button"
-                        onClick={() => void handleHide(item)}
+                      <Button
+                        variant="ghost"
+                        size="sm"
                         aria-label={`Hide ${item.title}`}
-                        className="inline-flex items-center gap-1 rounded-[9px] border border-[#EAECEF] bg-white px-2.5 py-1.5 text-[12.5px] font-medium text-[#6B7280] transition-colors hover:border-[#D5D9E0] hover:text-[#111315] cursor-pointer sq-focus"
+                        onClick={() => void handleHide(item)}
                       >
-                        <EyeOff className="h-3.5 w-3.5" />
+                        <Icon icon={ViewOff} size={16} />
                         <span>Hide</span>
-                      </button>
+                      </Button>
                     </div>
-                  </div>
-                </article>
+                  </CardFooter>
+                </Card>
               );
             })}
           </div>

@@ -72,7 +72,7 @@ export function formatDeadlineSummary(params: {
   tone: 'amber' | 'verified' | 'neutral';
 } {
   if (params.isRolling || !params.deadlineIso) {
-    return { text: 'Rolling · Verified open', tone: 'verified' };
+    return { text: 'Rolling, verified open', tone: 'verified' };
   }
   const days = params.daysLeft;
   if (days !== null && days <= 0) {
