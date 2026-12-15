@@ -1,26 +1,27 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
-
-function PlaceholderPage({ title }: { title: string }) {
-  return (
-    <main className="min-h-screen flex items-center justify-center p-8">
-      <div className="max-w-md text-center space-y-2">
-        <h1 className="text-2xl font-semibold tracking-tight text-[#111315]">Sidequest</h1>
-        <p className="text-sm text-[#6B7280]">{title}</p>
-      </div>
-    </main>
-  );
-}
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { ToastProvider } from './components/UndoToast';
+import { SessionProvider } from './context/SessionContext';
+import { FeedPage } from './pages/FeedPage';
+import { LandingPage } from './pages/LandingPage';
+import { OpportunityDetailPage } from './pages/OpportunityDetailPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { SetupPage } from './pages/SetupPage';
 
 export function App() {
   return (
     <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<PlaceholderPage title="Landing" />} />
-        <Route path="/setup" element={<PlaceholderPage title="Setup" />} />
-        <Route path="/feed" element={<PlaceholderPage title="Feed" />} />
-        <Route path="/opportunity/:id" element={<PlaceholderPage title="Opportunity Detail" />} />
-        <Route path="/settings" element={<PlaceholderPage title="Settings" />} />
-      </Routes>
+      <SessionProvider>
+        <ToastProvider>
+          <Routes>
+            <Route path="/" element={<LandingPage />} />
+            <Route path="/setup" element={<SetupPage />} />
+            <Route path="/feed" element={<FeedPage />} />
+            <Route path="/opportunity/:id" element={<OpportunityDetailPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </ToastProvider>
+      </SessionProvider>
     </BrowserRouter>
   );
 }
