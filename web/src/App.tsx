@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { ToastProvider } from './components/UndoToast';
+import { Toaster } from '@/components/quartz/ui/toast';
+import { QuartzPortalProvider } from '@/lib/quartz/portal';
 import { SessionProvider } from './context/SessionContext';
 import { FeedPage } from './pages/FeedPage';
 import { LandingPage } from './pages/LandingPage';
@@ -9,9 +10,9 @@ import { SetupPage } from './pages/SetupPage';
 
 export function App() {
   return (
-    <BrowserRouter>
-      <SessionProvider>
-        <ToastProvider>
+    <QuartzPortalProvider>
+      <BrowserRouter>
+        <SessionProvider>
           <Routes>
             <Route path="/" element={<LandingPage />} />
             <Route path="/setup" element={<SetupPage />} />
@@ -20,8 +21,9 @@ export function App() {
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
-        </ToastProvider>
-      </SessionProvider>
-    </BrowserRouter>
+          <Toaster />
+        </SessionProvider>
+      </BrowserRouter>
+    </QuartzPortalProvider>
   );
 }

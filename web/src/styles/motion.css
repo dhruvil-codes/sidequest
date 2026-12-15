@@ -1,0 +1,34 @@
+/* Restrained, composite-only motion tokens & reveals (transitions.dev + Emil Kowalski craft).
+   Animates transform and opacity only, respects prefers-reduced-motion and Quartz data-force-reduced-motion. */
+
+.quartz {
+  --sq-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --sq-dur-reveal: 220ms;
+  --sq-dist-reveal: 6px;
+}
+
+@keyframes sq-panel-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(var(--sq-dist-reveal));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.quartz [data-motion='reveal'] {
+  animation: sq-panel-reveal var(--sq-dur-reveal) var(--sq-ease-out) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quartz [data-motion='reveal'] {
+    animation: none;
+  }
+}
+
+.quartz[data-force-reduced-motion] [data-motion='reveal'],
+[data-force-reduced-motion] .quartz [data-motion='reveal'] {
+  animation: none;
+}

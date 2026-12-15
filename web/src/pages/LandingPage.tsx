@@ -1,10 +1,42 @@
-import { ArrowRight, Check, FileText, GitBranch, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { Checkmark, Icon } from '@/components/quartz/icon';
+import {
+  Alert,
+  AlertClose,
+  AlertDescription,
+} from '@/components/quartz/ui/alert';
+import { Avatar } from '@/components/quartz/ui/avatar';
+import { Badge } from '@/components/quartz/ui/badge';
+import { Button } from '@/components/quartz/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/quartz/ui/card';
+import {
+  DataList,
+  DataListItem,
+  DataListLabel,
+  DataListValue,
+} from '@/components/quartz/ui/data-list';
+import {
+  Panel,
+  PanelAction,
+  PanelBody,
+  PanelFooter,
+  PanelHeader,
+  PanelTitle,
+} from '@/components/quartz/ui/panel';
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from '@/components/quartz/ui/segmented-control';
+import { Status } from '@/components/quartz/ui/status';
 import { BrandMark } from '../components/BrandMark';
-import { CategoryPill } from '../components/CategoryPill';
 import { HeroShowcase } from '../components/HeroShowcase';
-import { SplitButton } from '../components/SplitButton';
 import { useSession } from '../context/SessionContext';
 
 const SOURCES = [
@@ -20,10 +52,10 @@ const SOURCES = [
 
 const PIPELINE_STEPS = [
   { label: 'GitHub URL', detail: 'Public repos only' },
-  { label: 'Stack Parsed', detail: 'TypeScript, AI, Infra' },
-  { label: 'Daily Monitors', detail: 'Live web scan' },
-  { label: 'Deadline Checked', detail: 'Expired removed' },
-  { label: 'Feed Updated', detail: 'Ranked for you' },
+  { label: 'Stack parsed', detail: 'TypeScript, AI, Infra' },
+  { label: 'Daily monitors', detail: 'Live web scan' },
+  { label: 'Deadline checked', detail: 'Expired removed' },
+  { label: 'Feed updated', detail: 'Ranked for you' },
 ];
 
 export function LandingPage() {
@@ -44,44 +76,43 @@ export function LandingPage() {
   };
 
   return (
-    <div className="min-h-screen bg-white text-[#111315]">
-      {/* 1. Top announcement strip */}
-      <div className="flex min-h-9 w-full items-center justify-center bg-[#111315] px-4 py-1.5 text-center text-[12px] leading-[1.4] text-white/90">
-        <p>
-          <span>Free forever using your own Context.dev credits. </span>
+    <div className="min-h-dvh text-text-1">
+      {/* 1. Light editorial top announcement hairline strip */}
+      <div className="border-b border-hair bg-page px-(--gutter-sm) py-2 text-center type-body-sm text-text-2">
+        <p className="inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+          <span>Free forever using your own Context.dev credits.</span>
           <a
             href="#how-it-works"
-            className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-white underline decoration-white/40 underline-offset-4 transition-colors hover:decoration-white"
+            className="type-label text-text-1 underline underline-offset-4 transition-colors duration-(--dur-fast) hover:text-text-2"
           >
-            <span>See how it works</span>
-            <ArrowRight className="h-3 w-3" />
+            See how it works
           </a>
         </p>
       </div>
 
-      {/* 2. Minimal sticky navbar */}
-      <header className="sticky top-0 z-30 h-16 border-b border-[#EAECEF] bg-white/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-full max-w-[1080px] items-center justify-between px-4 sm:px-6">
-          <Link to="/" className="sq-focus rounded-md">
+      {/* 2. Solid minimal sticky navbar */}
+      <header className="sticky top-0 z-10 border-b border-hair bg-page">
+        <div className="mx-auto flex h-(--topbar) max-w-(--container) items-center justify-between px-(--gutter-sm) sm:px-(--gutter)">
+          <Link to="/" className="rounded-soft">
             <BrandMark />
           </Link>
 
-          <nav aria-label="Landing sections" className="hidden items-center gap-7 md:flex">
+          <nav aria-label="Landing sections" className="hidden items-center gap-6 md:flex">
             <a
               href="#how-it-works"
-              className="text-[13.5px] font-medium text-[#6B7280] transition-colors hover:text-[#111315]"
+              className="type-label text-text-2 transition-colors duration-(--dur-fast) hover:text-text-1"
             >
               How it works
             </a>
             <a
               href="#sources"
-              className="text-[13.5px] font-medium text-[#6B7280] transition-colors hover:text-[#111315]"
+              className="type-label text-text-2 transition-colors duration-(--dur-fast) hover:text-text-1"
             >
               Sources
             </a>
             <a
               href="#credits"
-              className="text-[13.5px] font-medium text-[#6B7280] transition-colors hover:text-[#111315]"
+              className="type-label text-text-2 transition-colors duration-(--dur-fast) hover:text-text-1"
             >
               Credits
             </a>
@@ -89,20 +120,25 @@ export function LandingPage() {
 
           <div>
             {isReadyUser ? (
-              <Link
-                to="/feed"
-                className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#EAECEF] bg-white px-4 py-2 text-[13.5px] font-medium text-[#111315] transition-colors hover:border-[#D5D9E0] hover:bg-[#F7F8FA] sq-focus"
+              <Button
+                variant="secondary"
+                size="sm"
+                nativeButton={false}
+                  role="link"
+                render={<Link to="/feed" />}
               >
-                <span>Open your feed</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
+                Open your feed
+              </Button>
             ) : (
-              <a
-                href="/auth/context/start"
-                className="inline-flex items-center rounded-[10px] border border-[#EAECEF] bg-white px-4 py-2 text-[13.5px] font-medium text-[#111315] transition-colors hover:border-[#D5D9E0] hover:bg-[#F7F8FA] sq-focus"
+              <Button
+                variant="secondary"
+                size="sm"
+                nativeButton={false}
+                  role="link"
+                render={<a href="/auth/context/start" />}
               >
                 Sign in
-              </a>
+              </Button>
             )}
           </div>
         </div>
@@ -110,335 +146,277 @@ export function LandingPage() {
 
       {/* Dismissible inline auth notice */}
       {(declined || authError) && (
-        <div
-          role="status"
-          data-testid="auth-notice"
-          className="mx-auto mt-6 max-w-[640px] px-4 sm:px-6"
-        >
-          <div className="flex items-start justify-between gap-3 rounded-xl border border-[#EAECEF] bg-[#F7F8FA] px-4 py-3 text-[13px] text-[#374151]">
-            <p>
+        <div className="mx-auto max-w-2xl px-(--gutter-sm) pt-6 sm:px-(--gutter)">
+          <Alert data-testid="auth-notice" onDismiss={dismissNotice}>
+            <AlertDescription>
               {declined
                 ? "Sign-in was canceled. You can connect with Context.dev whenever you're ready."
                 : 'We could not finish signing you in with Context.dev. Please try connecting again.'}
-            </p>
-            <button
-              type="button"
-              onClick={dismissNotice}
-              aria-label="Dismiss notice"
-              className="rounded-md p-0.5 text-[#6B7280] transition-colors hover:text-[#111315] cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+            </AlertDescription>
+            <AlertClose label="Dismiss notice" />
+          </Alert>
         </div>
       )}
 
+      {/* Subtle editorial column framed by delicate container-edge hairlines */}
       <main>
-        {/* 3. Hero Section */}
-        <section className="mx-auto max-w-[1120px] px-4 pt-14 pb-16 sm:px-6 sm:pt-20">
-          <div className="mx-auto flex max-w-[760px] flex-col items-center text-center">
-            {/* Eyebrow pill */}
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#EAECEF] bg-white px-3.5 py-1 text-[12px] font-medium text-[#6B7280]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#1D85FF]" aria-hidden="true" />
-              <span>Opportunity radar for software builders</span>
+        <div className="mx-auto max-w-(--container) bg-page lg:border-x lg:border-hair">
+          {/* 3. Hero Section */}
+          <section className="border-b border-hair px-(--gutter-sm) pt-14 pb-16 sm:px-(--gutter) sm:pt-20 sm:pb-20 lg:px-10">
+            <div className="mx-auto flex max-w-5xl flex-col items-center text-center">
+              <h1 className="type-display text-text-1 sm:type-display-lg">
+                Grants, credits, and hackathons,
+                <br />
+                <span className="text-text-3">matched to what you build</span>
+              </h1>
+
+              <p className="mt-5 max-w-(--measure) type-body-lg text-text-2">
+                Paste your GitHub or portfolio. Sidequest scans the live web every morning, verifies
+                deadlines, and preps your applications in one click.
+              </p>
+
+              <div className="mt-8">
+                <Button
+                  variant="primary"
+                  size="lg"
+                  arrow
+                  nativeButton={false}
+                  role="link"
+                  data-testid="hero-primary-cta"
+                  render={<a href={primaryHref} />}
+                >
+                  {isReadyUser ? 'Open your feed' : 'Connect with Context.dev'}
+                </Button>
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 type-body-sm text-text-3 data">
+                <span>Free forever</span>
+                <span>Runs on your 1,000 free monthly Context.dev credits</span>
+                <span>No API keys</span>
+              </div>
             </div>
 
-            {/* Two-tone display headline */}
-            <h1 className="mt-6 text-4xl font-medium leading-[1.08] tracking-[-0.035em] text-[#111315] sm:text-5xl lg:text-[56px]">
-              Grants, credits, and hackathons,
-              <br />
-              <span className="text-[#9499A3]">matched to what you build</span>
-            </h1>
+            <HeroShowcase ctaHref={primaryHref} />
+          </section>
 
-            {/* Concise 2-line subheadline */}
-            <p className="mt-5 max-w-[540px] text-[15.5px] leading-[1.6] text-[#6B7280] sm:text-[16px]">
-              Paste your GitHub or portfolio. Sidequest scans the live web every morning, verifies
-              deadlines, and preps your applications in one click.
+          {/* 4. Low-Key Source Strip */}
+          <section
+            id="sources"
+            className="border-b border-hair px-(--gutter-sm) py-10 sm:px-(--gutter) lg:px-10"
+          >
+            <p className="text-center type-body-sm text-text-3">
+              Continuously monitoring live builder programs across
             </p>
-
-            {/* Signature Split Primary CTA */}
-            <div className="mt-8">
-              <SplitButton href={primaryHref} testId="hero-primary-cta">
-                {isReadyUser ? 'Open your feed' : 'Connect with Context.dev'}
-              </SplitButton>
-            </div>
-
-            {/* Micro trust note */}
-            <p className="mt-3.5 text-[12px] text-[#6B7280] tabular-nums">
-              Free forever · Runs on your 1,000 free monthly Context.dev credits · No API keys
-            </p>
-          </div>
-
-          {/* Architectural Grid Hero Showcase Frame */}
-          <HeroShowcase ctaHref={primaryHref} />
-        </section>
-
-        {/* 4. Low-Key Source Strip */}
-        <section id="sources" className="mx-auto max-w-[1080px] px-4 py-12 sm:px-6">
-          <p className="text-center text-[13px] font-medium text-[#6B7280]">
-            Continuously monitoring live builder programs across
-          </p>
-          <div className="mask-fade-x mt-6 overflow-hidden py-2">
-            <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-3 text-[14px] font-medium tracking-[-0.015em] text-[#9499A3] sm:gap-x-8">
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-x-8 gap-y-3 type-label text-text-2">
               {SOURCES.map((source) => (
                 <span key={source} className="whitespace-nowrap select-none">
                   {source}
                 </span>
               ))}
             </div>
-          </div>
-        </section>
+          </section>
 
-        {/* 5. Compact Feature Showcase */}
-        <section id="how-it-works" className="mx-auto max-w-[1080px] px-4 pt-12 pb-20 sm:px-6">
-          <div className="mx-auto max-w-[640px] text-center">
-            <h2 className="text-3xl font-medium leading-[1.12] tracking-[-0.035em] text-[#111315] sm:text-[42px]">
-              Everything you need to apply,{' '}
-              <span className="text-[#9499A3]">without the tab chaos</span>
-            </h2>
-            <p className="mt-4 text-[15px] leading-[1.6] text-[#6B7280]">
-              A verified daily feed on autopilot, plus deep research only when you decide to apply.
-            </p>
+          {/* 5. Compact Feature Showcase */}
+          <section
+            id="how-it-works"
+            className="px-(--gutter-sm) py-16 sm:px-(--gutter) sm:py-20 lg:px-10"
+          >
+            <div className="mx-auto flex max-w-2xl flex-col items-center text-center">
+              <h2 className="type-heading-lg text-text-1 sm:type-display">
+                Everything you need to apply,{' '}
+                <span className="text-text-3">without the tab chaos</span>
+              </h2>
+              <p className="mt-4 type-body-lg text-text-2">
+                A verified daily feed on autopilot, plus deep research only when you decide to
+                apply.
+              </p>
 
-            {/* Segmented pill toggle */}
-            <div className="mt-7 inline-flex rounded-full border border-[#EAECEF] bg-[#F5F6F8] p-1">
-              <button
-                type="button"
-                onClick={() => setFeatureTab('daily_feed')}
-                className={`rounded-full px-4 py-1.5 text-[13px] font-medium transition-all cursor-pointer sq-focus ${
-                  featureTab === 'daily_feed'
-                    ? 'bg-white text-[#111315] shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
-                    : 'text-[#6B7280] hover:text-[#111315]'
-                }`}
-              >
-                Daily Feed
-              </button>
-              <button
-                type="button"
-                onClick={() => setFeatureTab('deep_prep')}
-                className={`rounded-full px-4 py-1.5 text-[13px] font-medium transition-all cursor-pointer sq-focus ${
-                  featureTab === 'deep_prep'
-                    ? 'bg-white text-[#111315] shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
-                    : 'text-[#6B7280] hover:text-[#111315]'
-                }`}
-              >
-                Deep Prep
-              </button>
-            </div>
-          </div>
-
-          {/* Single #F5F6F8 rounded-[20px] bento container */}
-          <div className="mt-8 rounded-[20px] border border-[#EAECEF] bg-[#F5F6F8] p-5 sm:p-8">
-            {featureTab === 'daily_feed' ? (
-              <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-                {/* Left card: Verified daily matches + mini visual flow diagram */}
-                <div className="flex flex-col justify-between rounded-2xl border border-[#EAECEF] bg-white p-6">
-                  <div>
-                    <h3 className="text-[18px] font-semibold tracking-[-0.02em] text-[#111315]">
-                      Verified daily matches
-                    </h3>
-                    <p className="mt-2 text-[14px] leading-[1.6] text-[#6B7280]">
-                      Sidequest reads your public stack, checks official portals every morning, and
-                      filters out every closed or undated listing before it reaches your feed.
-                    </p>
-                  </div>
-
-                  {/* Clean mini visual flow diagram */}
-                  <div className="mt-6 rounded-xl border border-[#EAECEF] bg-[#F7F8FA] p-4">
-                    <div className="flex flex-col items-center gap-2">
-                      {PIPELINE_STEPS.map((step, idx) => (
-                        <div key={step.label} className="flex w-full flex-col items-center">
-                          <div className="flex w-full max-w-[300px] items-center justify-between rounded-lg border border-[#EAECEF] bg-white px-3 py-2 text-[12.5px]">
-                            <span className="inline-flex items-center gap-2 font-medium text-[#111315]">
-                              <span className="h-1.5 w-1.5 rounded-full bg-[#1D85FF]" />
-                              {step.label}
-                            </span>
-                            <span className="text-[11.5px] text-[#6B7280]">{step.detail}</span>
-                          </div>
-                          {idx < PIPELINE_STEPS.length - 1 && (
-                            <span className="h-2.5 w-px bg-[#D5D9E0]" aria-hidden="true" />
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Right card: mini opportunity card with eligibility checks + floating chip */}
-                <div className="relative flex flex-col justify-center rounded-2xl border border-[#EAECEF] bg-white p-6">
-                  <div className="rounded-2xl border border-[#EAECEF] bg-white p-5 shadow-[0_6px_20px_rgba(15,23,42,0.04)]">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <span className="inline-flex h-8 w-8 items-center justify-center rounded-[9px] border border-[#EAECEF] bg-[#EFF6FF] text-[11px] font-semibold text-[#1D6FE2]">
-                          MB
-                        </span>
-                        <div>
-                          <p className="text-[12px] text-[#6B7280]">Mozilla Builders</p>
-                          <p className="text-[14px] font-semibold text-[#111315]">
-                            Open AI Tooling Grant
-                          </p>
-                        </div>
-                      </div>
-                      <CategoryPill category="grant" />
-                    </div>
-
-                    <div className="mt-4 flex items-center justify-between rounded-xl bg-[#F7F8FA] px-3.5 py-2.5 text-[13px] tabular-nums">
-                      <span className="font-semibold text-[#111315]">$50,000 non-dilutive</span>
-                      <span className="text-[#6B7280]">Closes in 11 days</span>
-                    </div>
-
-                    <div className="mt-4 space-y-2">
-                      {[
-                        'Global eligibility verified on official portal',
-                        'TypeScript / AI stack matches your public repos',
-                        'No equity required · Non-dilutive micro-grant',
-                      ].map((line) => (
-                        <div
-                          key={line}
-                          className="flex items-center gap-2 text-[12.5px] text-[#374151]"
-                        >
-                          <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#ECFDF3] text-[#15803D]">
-                            <Check className="h-2.5 w-2.5" />
-                          </span>
-                          <span>{line}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Green floating confirmation chip */}
-                  <div className="mt-4 self-end">
-                    <span
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#EAECEF] bg-white px-3.5 py-2 text-[12px] font-medium text-[#15803D]"
-                      style={{ boxShadow: 'var(--shadow-float)' }}
-                    >
-                      <ShieldCheck className="h-3.5 w-3.5" />
-                      <span>Expired links removed automatically</span>
-                    </span>
-                  </div>
-                </div>
+              <div className="mt-7">
+                <SegmentedControl
+                  value={featureTab}
+                  onValueChange={(value) => {
+                    if (value === 'daily_feed' || value === 'deep_prep') {
+                      setFeatureTab(value);
+                    }
+                  }}
+                  aria-label="Feature mode"
+                >
+                  <SegmentedControlItem value="daily_feed">Daily Feed</SegmentedControlItem>
+                  <SegmentedControlItem value="deep_prep">Deep Prep</SegmentedControlItem>
+                </SegmentedControl>
               </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-                {/* Left card: 1-click Deep Prep Brief */}
-                <div className="flex flex-col justify-between rounded-2xl border border-[#EAECEF] bg-white p-6">
-                  <div>
-                    <h3 className="text-[18px] font-semibold tracking-[-0.02em] text-[#111315]">
-                      1-click Deep Prep Brief
-                    </h3>
-                    <p className="mt-2 text-[14px] leading-[1.6] text-[#6B7280]">
-                      Researches past winners, judging criteria, and maps your exact repos to the
-                      sponsor&apos;s rubric.
-                    </p>
-                  </div>
+            </div>
 
-                  <div className="mt-6 space-y-2.5">
-                    {[
-                      {
-                        icon: Sparkles,
-                        title: 'Past winners & selection signals',
-                        desc: 'Extracts what reviewers actually reward for this specific cohort.',
-                      },
-                      {
-                        icon: GitBranch,
-                        title: 'Repo-to-rubric mapping',
-                        desc: 'Highlights which public project and milestone to lead with.',
-                      },
-                      {
-                        icon: FileText,
-                        title: 'Saved permanently to the opportunity',
-                        desc: 'Generate once (~100 credits), reopen anytime at zero cost.',
-                      },
-                    ].map((item) => (
-                      <div
-                        key={item.title}
-                        className="flex items-start gap-3 rounded-xl border border-[#EAECEF] bg-[#F7F8FA] p-3.5"
-                      >
-                        <span className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-[#1D85FF] border border-[#EAECEF]">
-                          <item.icon className="h-3.5 w-3.5" />
-                        </span>
-                        <div>
-                          <p className="text-[13px] font-medium text-[#111315]">{item.title}</p>
-                          <p className="text-[12px] text-[#6B7280]">{item.desc}</p>
+            <div key={featureTab} data-motion="reveal" className="mt-10">
+              {featureTab === 'daily_feed' ? (
+                <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+                  <Card size="lg">
+                    <CardHeader>
+                      <CardTitle>
+                        <h3 className="type-heading-xs text-text-1">Verified daily matches</h3>
+                      </CardTitle>
+                      <CardDescription>
+                        Sidequest reads your public stack, checks official portals every morning,
+                        and filters out every closed or undated listing before it reaches your feed.
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="gap-0 p-0">
+                      {PIPELINE_STEPS.map((step) => (
+                        <div
+                          key={step.label}
+                          className="rule-row flex items-center justify-between gap-4 px-4 py-3"
+                        >
+                          <span className="type-label text-text-1">{step.label}</span>
+                          <span className="type-body-sm text-text-2">{step.detail}</span>
                         </div>
+                      ))}
+                    </CardContent>
+                  </Card>
+
+                  <Panel data-kind="run">
+                    <PanelHeader>
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <Avatar type="source" name="Mozilla Builders" size="sm" decorative />
+                        <PanelTitle>Open AI Tooling Grant</PanelTitle>
                       </div>
-                    ))}
-                  </div>
+                      <PanelAction>
+                        <Badge kind="run" label="Grant" />
+                      </PanelAction>
+                    </PanelHeader>
+
+                    <PanelBody>
+                      <div className="rule-row px-4 py-3">
+                        <DataList orientation="horizontal" size="sm">
+                          <DataListItem>
+                            <DataListLabel>Funding</DataListLabel>
+                            <DataListValue numeric>$50,000 non-dilutive</DataListValue>
+                          </DataListItem>
+                          <DataListItem>
+                            <DataListLabel>Deadline</DataListLabel>
+                            <DataListValue numeric>Closes in 11 days</DataListValue>
+                          </DataListItem>
+                        </DataList>
+                      </div>
+
+                      <div>
+                        {[
+                          'Global eligibility verified on official portal',
+                          'TypeScript / AI stack matches your public repos',
+                          'No equity required, non-dilutive micro-grant',
+                        ].map((line) => (
+                          <div
+                            key={line}
+                            className="rule-row flex items-center gap-2.5 px-4 py-2.5 type-body-sm text-text-2"
+                          >
+                            <Icon icon={Checkmark} size={12} className="text-text-1" />
+                            <span>{line}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </PanelBody>
+
+                    <PanelFooter>
+                      <Status status="ok">Expired links removed automatically</Status>
+                    </PanelFooter>
+                  </Panel>
                 </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+                  <Card size="lg">
+                    <CardHeader>
+                      <CardTitle>
+                        <h3 className="type-heading-xs text-text-1">1-click Deep Prep Brief</h3>
+                      </CardTitle>
+                      <CardDescription>
+                        Researches past winners, judging criteria, and maps your exact repos to the
+                        sponsor&apos;s rubric.
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="gap-0 p-0">
+                      {[
+                        {
+                          title: 'Past winners & selection signals',
+                          desc: 'Extracts what reviewers actually reward for this specific cohort.',
+                        },
+                        {
+                          title: 'Repo-to-rubric mapping',
+                          desc: 'Highlights which public project and milestone to lead with.',
+                        },
+                        {
+                          title: 'Saved permanently to the opportunity',
+                          desc: 'Generate once (~100 credits), reopen anytime at zero cost.',
+                        },
+                      ].map((item) => (
+                        <div key={item.title} className="rule-row px-4 py-3.5">
+                          <p className="type-label text-text-1">{item.title}</p>
+                          <p className="mt-1 type-body-sm text-text-2">{item.desc}</p>
+                        </div>
+                      ))}
+                    </CardContent>
+                  </Card>
 
-                {/* Right card: mini UI preview of a generated brief */}
-                <div className="relative flex flex-col justify-center rounded-2xl border border-[#EAECEF] bg-white p-6">
-                  <div className="rounded-2xl border border-[#EAECEF] bg-white p-5 shadow-[0_6px_20px_rgba(15,23,42,0.04)]">
-                    <div className="flex items-center justify-between border-b border-[#F1F3F5] pb-3">
-                      <span className="text-[13px] font-semibold text-[#111315]">
-                        Deep Prep Brief
-                      </span>
-                      <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-medium text-[#1D6FE2]">
-                        Tailored to your profile
-                      </span>
-                    </div>
+                  <Panel data-kind="run">
+                    <PanelHeader>
+                      <PanelTitle>Deep Prep Brief</PanelTitle>
+                      <PanelAction>
+                        <Badge kind="run" label="Tailored to your profile" />
+                      </PanelAction>
+                    </PanelHeader>
 
-                    <div className="mt-4 space-y-3.5">
-                      <div className="rounded-xl bg-[#F7F8FA] p-3.5">
-                        <p className="text-[11px] font-medium uppercase tracking-[0.04em] text-[#6B7280]">
-                          Recommended angle
-                        </p>
-                        <p className="mt-1 text-[13px] leading-[1.5] text-[#111315]">
+                    <PanelBody>
+                      <div className="rule-row px-4 py-3.5">
+                        <p className="type-label-sm text-text-3">Recommended angle</p>
+                        <p className="mt-1.5 type-body-sm text-text-1">
                           Lead with measurable local-first latency benchmarks and zero-config setup
                           for independent developers.
                         </p>
                       </div>
 
-                      <div className="rounded-xl border border-[#EAECEF] p-3.5">
-                        <p className="text-[11px] font-medium uppercase tracking-[0.04em] text-[#6B7280]">
-                          Repo to lead with
-                        </p>
-                        <p className="mt-1 text-[13px] font-medium text-[#111315]">
-                          github.com/maya-chen/local-agent-kit
-                        </p>
-                        <p className="mt-0.5 text-[12px] text-[#6B7280]">
+                      <div className="px-4 py-3.5">
+                        <p className="type-label-sm text-text-3">Repo to lead with</p>
+                        <div className="well mt-1.5 rounded-soft px-3 py-2">
+                          <code className="type-code-sm text-text-1">
+                            github.com/maya-chen/local-agent-kit
+                          </code>
+                        </div>
+                        <p className="mt-1.5 type-body-sm text-text-2">
                           Direct proof of shipped TypeScript developer tooling with active users.
                         </p>
                       </div>
-                    </div>
-                  </div>
+                    </PanelBody>
 
-                  {/* Green floating confirmation chip */}
-                  <div className="mt-4 self-end">
-                    <span
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#EAECEF] bg-white px-3.5 py-2 text-[12px] font-medium text-[#15803D]"
-                      style={{ boxShadow: 'var(--shadow-float)' }}
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                      <span>Copied to application</span>
-                    </span>
-                  </div>
+                    <PanelFooter>
+                      <Status status="ok">Copied to application</Status>
+                    </PanelFooter>
+                  </Panel>
                 </div>
-              </div>
-            )}
-          </div>
-        </section>
+              )}
+            </div>
+          </section>
+        </div>
       </main>
 
       {/* 6. Minimal Footer */}
-      <footer id="credits" className="border-t border-[#EAECEF] bg-white">
-        <div className="mx-auto flex max-w-[1080px] flex-col items-start justify-between gap-4 px-4 py-10 sm:flex-row sm:items-center sm:px-6">
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-3">
+      <footer id="credits" className="border-t border-hair bg-page">
+        <div className="mx-auto flex max-w-(--container) flex-col items-start justify-between gap-4 px-(--gutter-sm) py-10 sm:flex-row sm:items-center sm:px-(--gutter)">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-3">
               <BrandMark size="sm" />
-              <span className="text-[12.5px] text-[#6B7280]">Powered by Context.dev OAuth</span>
+              <span className="type-body-sm text-text-2">Powered by Context.dev OAuth</span>
             </div>
-            <p className="text-[12.5px] text-[#6B7280]">
+            <p className="type-body-sm text-text-3">
               Reads public profile links only. Disconnect anytime.
             </p>
           </div>
-          <a
-            href={primaryHref}
-            className="inline-flex items-center gap-1.5 text-[13.5px] font-medium text-[#111315] transition-colors hover:text-[#1D85FF]"
+          <Button
+            variant="ghost"
+            size="sm"
+            nativeButton={false}
+                  role="link"
+            render={<a href={primaryHref} />}
           >
-            <span>{isReadyUser ? 'Open your feed' : 'Connect with Context.dev'}</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </a>
+            {isReadyUser ? 'Open your feed' : 'Connect with Context.dev'}
+          </Button>
         </div>
       </footer>
     </div>
