@@ -93,13 +93,14 @@
   --fail-text: oklch(51% 0.180 26); /* fail word, 6.3:1 on --surface-page, 5.6:1 on --surface-card | status word, error text */
 
   /* == Type families == */
-  --font-sans: "Quartz Sans", ui-sans-serif, system-ui, sans-serif; /* all UI and prose: Quartz Sans where declared, else the platform UI sans | every text role */
-  --font-mono: "Quartz Mono", ui-monospace, "SF Mono", Menlo, monospace; /* Quartz Mono where declared, else the platform monospace | ordinals, codes, IDs, code blocks */
+  --font-sans: "Geist Variable", "Geist", ui-sans-serif, system-ui, sans-serif; /* all UI and prose: self-hosted Geist variable | every text role */
+  --font-display: "Geist Variable", "Geist", ui-sans-serif, system-ui, sans-serif; /* display headlines: self-hosted Geist variable | hero & display roles */
+  --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace; /* self-hosted Geist Mono variable | ordinals, codes, IDs, code blocks */
 
   /* == Type weights == */
-  --weight-body: 340; /* Regular | running text */
-  --weight-medium: 400; /* Medium | labels, buttons, headings, display */
-  --weight-strong: 500; /* Semibold | emphasis inside prose, code keywords */
+  --weight-body: 400; /* Regular | running text */
+  --weight-medium: 500; /* Medium | labels, buttons, headings, display */
+  --weight-strong: 600; /* Semibold | emphasis inside prose, code keywords */
   --width-normal: normal; /* each face's own width; Quartz Sans's Normal file has no width axis, and a "wdth" value here would stretch the fallback sans | every role */
   --features-data: "tnum", "zero", "ss04"; /* tabular figures, slashed zero, serif I; every duration, count and value | tables, labels, stats, data roles */
   --features-id: "ss04"; /* serif I tells I, l and 1 apart | identifiers in sans */
@@ -112,9 +113,9 @@
   --type-heading: 400 24px/28px var(--font-sans); /* panel and section titles | docs H2, dialog title */
   --type-heading-sm: 400 20px/24px var(--font-sans); /* subsection titles | docs H3, card title */
   --type-heading-xs: 400 16px/20px var(--font-sans); /* in-thread headings | response ## */
-  --type-body-lg: 340 16px/22px var(--font-sans); /* marketing and docs prose, line-height 1.4 | docs lede */
-  --type-body: 340 14px/20px var(--font-sans); /* app prose | descriptions, table text */
-  --type-body-sm: 380 13px/18px var(--font-sans); /* dense meta, a step heavier than body so meta on text-3 still reads | captions, helper text */
+  --type-body-lg: 400 16px/22px var(--font-sans); /* marketing and docs prose, line-height 1.4 | docs lede */
+  --type-body: 400 14px/20px var(--font-sans); /* app prose | descriptions, table text */
+  --type-body-sm: 400 13px/18px var(--font-sans); /* dense meta | captions, helper text */
   --type-button: 400 16px/20px var(--font-sans); /* default and large button label | button */
   --type-label: 400 14px/16px var(--font-sans); /* controls and table cells | input, menu item, tab */
   --type-label-sm: 400 12px/16px var(--font-sans); /* small tags, column heads | badge, table head */

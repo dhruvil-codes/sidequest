@@ -1,0 +1,376 @@
+/* Bridges Jakub's transitions-ui-generation and transitions.dev primitives onto Quartz Frost tokens.
+   Strictly monochrome during wireframe generation; real Quartz data-kind hues enter only when UI resolves. */
+
+.quartz {
+  /* transitions-ui-generation wireframe variables mapped to Quartz Frost */
+  --gen-line: var(--border-strong);
+  --gen-strong: var(--text-2);
+  --gen-ink: oklch(var(--ink-c) / 0.24);
+  --gen-surface: var(--surface-page);
+  --gen-text: var(--text-1);
+  --gen-muted: var(--text-3);
+  --gen-dot: 2px;
+  --gen-font: var(--font-mono);
+
+  /* transitions.dev shared primitive tokens */
+  --pulse-dur: 1000ms;
+  --pulse-count: 1;
+  --pulse-min: 0.5;
+  --reveal-dur: 400ms;
+  --reveal-blur: 2px;
+  --reveal-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --reason-hold: 840ms;
+  --reason-step: 500ms;
+  --reason-lines: 2;
+  --reason-fade: 24px;
+  --reason-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --think-hold: 2000ms;
+  --think-swap: 150ms;
+  --think-gap: 50ms;
+  --think-distance: 8px;
+  --think-blur: 2px;
+  --think-shimmer: 2000ms;
+  --think-base: var(--text-2);
+  --think-highlight: var(--text-1);
+  --think-ease: ease-in-out;
+
+  --shimmer-dur: 2000ms;
+  --shimmer-base: var(--text-2);
+  --shimmer-highlight: var(--text-1);
+  --shimmer-band: 400%;
+  --shimmer-ease: linear;
+
+  --stream-gap: 45ms;
+  --stream-fade: 300ms;
+  --stream-blur: 1px;
+  --stream-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --panel-open-dur: 380ms;
+  --panel-close-dur: 320ms;
+  --panel-translate-y: 28px;
+  --panel-blur: 2px;
+  --panel-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 1. Skeleton loader & cross-blur reveal (.t-skel) */
+.t-skel {
+  position: relative;
+}
+.t-skel-skeleton {
+  z-index: 1;
+  opacity: 1;
+  filter: blur(0);
+  transition:
+    opacity var(--reveal-dur) var(--reveal-ease),
+    filter var(--reveal-dur) var(--reveal-ease);
+}
+.t-skel-content {
+  z-index: 2;
+  opacity: 0;
+  filter: blur(var(--reveal-blur));
+  transition:
+    opacity var(--reveal-dur) var(--reveal-ease),
+    filter var(--reveal-dur) var(--reveal-ease);
+}
+.t-skel.is-revealed .t-skel-skeleton {
+  opacity: 0;
+  filter: blur(var(--reveal-blur));
+  pointer-events: none;
+}
+.t-skel.is-revealed .t-skel-content {
+  opacity: 1;
+  filter: blur(0);
+}
+.t-skel.is-resetting .t-skel-skeleton,
+.t-skel.is-resetting .t-skel-content {
+  transition: none !important;
+}
+.t-skel-skeleton.is-pulsing > * {
+  animation: t-skel-pulse var(--pulse-dur) ease-in-out infinite;
+}
+@keyframes t-skel-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: var(--pulse-min); }
+}
+
+/* 2. Shimmer text (.t-shimmer) */
+.t-shimmer {
+  position: relative;
+  display: inline-block;
+  color: var(--shimmer-base);
+}
+.t-shimmer::before {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    transparent 40%,
+    var(--shimmer-highlight) 50%,
+    transparent 60%,
+    transparent 100%
+  );
+  background-size: var(--shimmer-band) 100%;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: t-shimmer var(--shimmer-dur) var(--shimmer-ease) infinite;
+}
+@keyframes t-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: 0% 0; }
+}
+
+/* 3. Thinking states (.t-think) */
+.t-think {
+  position: relative;
+  display: inline-block;
+  text-align: start;
+}
+.t-think-sizer {
+  display: block;
+  visibility: hidden;
+  white-space: nowrap;
+}
+.t-think-text {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: block;
+  color: var(--think-base);
+  white-space: nowrap;
+  transform: translateY(0);
+  filter: blur(0);
+  opacity: 1;
+  transition:
+    transform var(--think-swap) var(--think-ease),
+    filter var(--think-swap) var(--think-ease),
+    opacity var(--think-swap) var(--think-ease);
+  will-change: transform, filter, opacity;
+}
+.t-think-text::before {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    transparent 40%,
+    var(--think-highlight) 50%,
+    transparent 60%,
+    transparent 100%
+  );
+  background-size: 400% 100%;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: t-think-shimmer var(--think-shimmer) linear infinite;
+}
+@keyframes t-think-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: 0% 0; }
+}
+.t-think-text.is-exit {
+  transform: translateY(calc(var(--think-distance) * -1));
+  filter: blur(var(--think-blur));
+  opacity: 0;
+}
+.t-think-text.is-enter-start {
+  transition: none;
+  transform: translateY(var(--think-distance));
+  filter: blur(var(--think-blur));
+  opacity: 0;
+}
+
+/* 4. Reasoning stream masked viewport (.t-reason) */
+.t-reason {
+  position: relative;
+  overflow: hidden;
+}
+.t-reason-viewport {
+  overflow-y: auto;
+  max-height: 112px;
+  -webkit-mask-image: linear-gradient(
+    transparent 0,
+    black var(--reason-fade),
+    black calc(100% - var(--reason-fade)),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    transparent 0,
+    black var(--reason-fade),
+    black calc(100% - var(--reason-fade)),
+    transparent 100%
+  );
+}
+.t-reason-viewport-open {
+  overflow-y: auto;
+  max-height: 220px;
+}
+
+/* 5. Streaming text (.t-stream-w) */
+.t-stream-w {
+  display: inline;
+  opacity: 0;
+  filter: blur(var(--stream-blur));
+  transition:
+    opacity var(--stream-fade) var(--stream-ease),
+    filter var(--stream-fade) var(--stream-ease);
+}
+.t-stream-w.is-in {
+  opacity: 1;
+  filter: blur(0);
+}
+
+/* 6. Panel reveal (.t-panel-slide) */
+.t-panel-slide {
+  transform: translateY(var(--panel-translate-y));
+  opacity: 0;
+  filter: blur(var(--panel-blur));
+  transition:
+    transform var(--panel-close-dur) var(--panel-ease),
+    opacity var(--panel-close-dur) var(--panel-ease),
+    filter var(--panel-close-dur) var(--panel-ease);
+  will-change: transform, opacity, filter;
+}
+.t-panel-slide[data-open='true'] {
+  transform: translateY(0);
+  opacity: 1;
+  filter: blur(0);
+  transition:
+    transform var(--panel-open-dur) var(--panel-ease),
+    opacity var(--panel-open-dur) var(--panel-ease),
+    filter var(--panel-open-dur) var(--panel-ease);
+}
+
+/* Slide-over drawer layout for Quartz DialogContent (overrides Tailwind v4 translate utilities) */
+.quartz .sq-drawer-panel {
+  position: fixed !important;
+  inset: 0 0 0 auto !important;
+  top: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  left: auto !important;
+  translate: none !important;
+  transform: none !important;
+  margin: 0 !important;
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  width: min(100vw, 480px) !important;
+  max-width: 100vw !important;
+  border-radius: 0 !important;
+  border-inline-start: 1px solid var(--line-frame);
+}
+
+/* Context.dev official brand blue CTA & mark */
+.quartz .context-connect-btn {
+  background-color: #2563eb !important;
+  background-image: none !important;
+  color: #ffffff !important;
+  border-color: #2563eb !important;
+  --frame-color: #2563eb;
+}
+.quartz .context-connect-btn:hover:not([data-disabled]):not(:disabled) {
+  background-color: #1d4ed8 !important;
+  background-image: none !important;
+  color: #ffffff !important;
+  border-color: #1d4ed8 !important;
+  --frame-color: #1d4ed8;
+}
+.quartz .context-connect-btn:focus-visible {
+  outline-color: #2563eb;
+}
+.quartz .context-brand-mark {
+  color: #2563eb;
+}
+
+/* Optical sizing lock for Geist display headlines */
+.sq-display-optical {
+  font-optical-sizing: none;
+}
+
+/* SVG Graph interactive transitions (composite-only opacity/stroke) */
+.sq-graph-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.sq-graph-interactive {
+  cursor: pointer;
+  transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sq-graph-interactive:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+.sq-graph-edge {
+  fill: none;
+  transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1), stroke-width 180ms ease;
+}
+
+/* Full reduced-motion & forced reduced-motion compliance */
+@media (prefers-reduced-motion: reduce) {
+  .t-skel-skeleton,
+  .t-skel-content,
+  .t-think-text,
+  .t-stream-w,
+  .t-panel-slide,
+  .sq-graph-interactive,
+  .sq-graph-edge {
+    transition: none !important;
+    transform: none !important;
+    filter: none !important;
+  }
+  .t-skel-skeleton.is-pulsing > *,
+  .t-shimmer::before,
+  .t-think-text::before {
+    animation: none !important;
+  }
+  .t-think-text::before,
+  .t-shimmer::before {
+    display: none !important;
+  }
+  .t-stream-w {
+    opacity: 1 !important;
+  }
+}
+
+.quartz[data-force-reduced-motion] .t-skel-skeleton,
+.quartz[data-force-reduced-motion] .t-skel-content,
+.quartz[data-force-reduced-motion] .t-think-text,
+.quartz[data-force-reduced-motion] .t-stream-w,
+.quartz[data-force-reduced-motion] .t-panel-slide,
+[data-force-reduced-motion] .quartz .t-skel-skeleton,
+[data-force-reduced-motion] .quartz .t-skel-content,
+[data-force-reduced-motion] .quartz .t-think-text,
+[data-force-reduced-motion] .quartz .t-stream-w,
+[data-force-reduced-motion] .quartz .t-panel-slide {
+  transition: none !important;
+  transform: none !important;
+  filter: none !important;
+}
+
+.quartz[data-force-reduced-motion] .t-skel-skeleton.is-pulsing > *,
+.quartz[data-force-reduced-motion] .t-shimmer::before,
+.quartz[data-force-reduced-motion] .t-think-text::before,
+[data-force-reduced-motion] .quartz .t-skel-skeleton.is-pulsing > *,
+[data-force-reduced-motion] .quartz .t-shimmer::before,
+[data-force-reduced-motion] .quartz .t-think-text::before {
+  animation: none !important;
+  display: none !important;
+}
+
+.quartz[data-force-reduced-motion] .t-stream-w,
+[data-force-reduced-motion] .quartz .t-stream-w {
+  opacity: 1 !important;
+}

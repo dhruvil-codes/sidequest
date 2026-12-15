@@ -29,7 +29,7 @@ function pluginPath() {
 const quartz = (await import(pathToFileURL(pluginPath()).href)).default;
 
 export default [
-  {ignores: ['**/node_modules/**', '**/.next/**', '**/dist/**', '**/build/**', '**/out/**', '**/components/ui/**', '**/lib/quartz/lint/**', 'server/**', 'shared/**', 'e2e/**', '.agents/**', '.claude/**', 'transitions/**', '*.config.*', 'test-results/**', 'data/**', 'playwright-report/**']},
+  {ignores: ['**/node_modules/**', '**/.next/**', '**/dist/**', '**/build/**', '**/out/**', '**/components/ui/**', '**/lib/quartz/lint/**', 'web/src/lib/transitions/**', 'server/**', 'shared/**', 'e2e/**', '.agents/**', '.claude/**', 'transitions/**', '*.config.*', 'test-results/**', 'data/**', 'playwright-report/**']},
   {
     files: ['**/*.{js,jsx,ts,tsx}'],
     languageOptions: {parser: tsParser, parserOptions: {ecmaFeatures: {jsx: true}}},
