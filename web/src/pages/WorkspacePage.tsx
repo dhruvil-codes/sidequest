@@ -545,13 +545,20 @@ export function WorkspacePage() {
 
       if (response.usage) setUsage(response.usage);
 
-      if (response.intent === 'filter' && response.filter) {
-        const isFullReset =
-          response.filter.matchedOpportunityIds.length === response.opportunities.length &&
-          !response.filter.categories?.length &&
-          !response.filter.maxDaysLeft &&
-          !response.filter.rollingOnly;
-        setChatFilter(isFullReset ? null : response.filter);
+      if (response.intent === 'filter') {
+        setSelectedNodeId(null);
+        setActiveCategory(null);
+        setActiveBucket(null);
+        if (response.filter) {
+          const isFullReset =
+            response.filter.matchedOpportunityIds.length === response.opportunities.length &&
+            !response.filter.categories?.length &&
+            !response.filter.maxDaysLeft &&
+            !response.filter.rollingOnly;
+          setChatFilter(isFullReset ? null : response.filter);
+        } else {
+          setChatFilter(null);
+        }
       } else if (response.intent === 'add_links') {
         setGenerationKey(`add-links-${response.assistantMessage.id}`);
       }

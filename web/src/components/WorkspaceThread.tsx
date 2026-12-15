@@ -185,12 +185,16 @@ function InThreadPrepBrief({
               Differentiator: {positioningStrategy.differentiator}
             </p>
             {positioningStrategy.proofPoints.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                {positioningStrategy.proofPoints.map((point) => (
-                  <Badge key={point} variant="secondary" size="default">
-                    {point}
-                  </Badge>
-                ))}
+              <div className="space-y-1.5 pt-1">
+                <div className="type-label-sm text-text-3">Proof points to cite</div>
+                <ul className="space-y-1.5 type-body-sm text-text-2">
+                  {positioningStrategy.proofPoints.map((point) => (
+                    <li key={point} className="flex items-start gap-2 min-w-0">
+                      <Icon icon={CheckCircle} size={12} className="mt-1 text-text-2 shrink-0" />
+                      <span className="min-w-0 break-words">{point}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
           </div>
