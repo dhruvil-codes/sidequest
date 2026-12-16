@@ -1,8 +1,15 @@
+@import './hero-motion.css';
+
 /* Architectural editorial framing, subtle hatched gutters, notched showcase tab dock,
-   bespoke Frost-alpine SVG backdrop palette, and floating 2-pane desktop window.
+   meadow backdrop, and floating 2-pane desktop window.
    All visual roles derive from Quartz Frost tokens so light editorial hierarchy stays crisp. */
 
 .quartz .sq-editorial-canvas {
+  --sq-shadow-large:
+    0 0 0 0.5px color-mix(in oklab, #0000000f, #f0f0f0 25%),
+    0 2px 3px -2px #0000000f,
+    0 3px 12px -4px #0000001a,
+    0 4px 16px -8px #0000000d;
   background-color: var(--surface-canvas);
 }
 
@@ -16,8 +23,104 @@
   }
 }
 
+.quartz :has(> .sq-editorial-canvas) {
+  --action-solid: #12251d;
+  --action-hover: #174c37;
+  --action-text: #121714;
+  --action-wash: #eef3ef;
+  --success-ink: #124b34;
+  --success-wash: #edf5ef;
+
+  & [data-slot='button']:active {
+    scale: none;
+  }
+
+  & h1 {
+    color: #000;
+  }
+
+  & a[href^='#']:not(.sq-action),
+  & [data-slot='tabs-trigger'],
+  & .context-brand-mark {
+    color: var(--action-text);
+  }
+
+  & a[href^='#']:not(.sq-action):hover {
+    color: var(--action-hover);
+  }
+
+  & .sq-notch-tabs [data-slot='tabs-trigger']:hover {
+    background: var(--action-wash);
+    color: var(--action-text);
+    --frame-color: var(--action-solid);
+  }
+
+  & .sq-notch-tabs [data-slot='tabs-trigger'][data-active],
+  & .sq-prompt-bar button,
+  & [data-slot='button'][href='/workspace'] {
+    background: var(--action-solid);
+    color: white;
+    --frame-color: var(--action-solid);
+  }
+
+  & :is(.sq-prompt-bar button, [data-slot='button'][href='/workspace']):hover:not(:disabled) {
+    background: var(--action-hover);
+  }
+
+  & :is(a, button, input):focus-visible,
+  & .sq-prompt-bar:focus-within {
+    outline-color: var(--action-solid);
+    border-color: var(--action-solid);
+  }
+
+  & .sq-showcase-window :is([data-status='ok'], [data-slot='stat-value']),
+  & .sq-window-right .rule-row > div > span.data {
+    color: var(--success-ink);
+  }
+
+  & .sq-window-left .well {
+    background: var(--success-wash);
+  }
+}
+
+.quartz .sq-editorial-canvas h1 {
+  font-size: clamp(2rem, 5.2vw, 3.5rem);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
 .quartz .sq-hero-subtitle {
-  max-width: 54ch;
+  max-width: 62ch;
+  line-height: 1.5;
+  letter-spacing: 0;
+}
+
+.quartz .sq-showcase-window p {
+  line-height: 1.5;
+  letter-spacing: 0;
+}
+
+.quartz .sq-showcase-window .data {
+  font-variant-numeric: tabular-nums;
+}
+
+.quartz .sq-window-right p.truncate {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 34rem) {
+  .quartz .sq-editorial-canvas h1 {
+    line-height: 1.4;
+  }
+}
+
+@media (max-width: 48rem), (pointer: coarse) {
+  .quartz .sq-prompt-bar .sq-prompt-input {
+    font-size: 1rem;
+    line-height: 1.5;
+  }
 }
 
 .quartz .sq-nav-divider {
@@ -129,69 +232,16 @@
   box-shadow: inset 0 0 0 1px var(--line-frame);
 }
 
-/* Bespoke full-bleed vector alpine backdrop (zero sky gradient, zero clouds, zero sun) */
-.quartz .sq-backdrop-svg {
+.quartz .sq-backdrop {
   position: absolute;
   inset: 0;
   z-index: 1;
   width: 100%;
   height: 100%;
+  object-fit: cover;
+  object-position: 70% center;
   pointer-events: none;
   user-select: none;
-}
-
-.quartz .sq-mtn-ground {
-  fill: oklch(87.5% 0.015 216);
-}
-
-.quartz .sq-mtn-distant {
-  fill: oklch(82.5% 0.018 220);
-}
-
-.quartz .sq-mtn-distant-shade {
-  fill: oklch(78% 0.02 224);
-}
-
-.quartz .sq-mtn-peak-light {
-  fill: oklch(96.8% 0.005 232);
-}
-
-.quartz .sq-mtn-peak-mid {
-  fill: oklch(89.5% 0.012 228);
-}
-
-.quartz .sq-mtn-peak-shade {
-  fill: oklch(73.5% 0.024 232);
-}
-
-.quartz .sq-mtn-peak-deep {
-  fill: oklch(64.5% 0.026 234);
-}
-
-.quartz .sq-mtn-ridge-line {
-  fill: none;
-  stroke: oklch(46% 0.022 232 / 0.16);
-  stroke-width: 1;
-}
-
-.quartz .sq-mtn-slope-far {
-  fill: oklch(76.5% 0.032 184);
-}
-
-.quartz .sq-mtn-slope-mid {
-  fill: oklch(67.5% 0.042 178);
-}
-
-.quartz .sq-mtn-slope-highlight {
-  fill: oklch(73% 0.04 174);
-}
-
-.quartz .sq-mtn-slope-near {
-  fill: oklch(56.5% 0.04 182);
-}
-
-.quartz .sq-mtn-pine {
-  fill: oklch(44.5% 0.034 188);
 }
 
 /* Floating 2-pane Sidequest desktop window */
@@ -201,12 +251,10 @@
   max-width: 920px;
   margin-inline: auto;
   overflow: hidden;
-  border: 1px solid var(--line-frame);
+  border: 1px solid transparent;
   border-radius: var(--radius-frame);
   background-color: var(--surface-page);
-  box-shadow:
-    var(--elev-overlay),
-    0 22px 48px -18px oklch(var(--ink-c) / 0.26);
+  box-shadow: var(--sq-shadow-large);
 }
 
 .quartz .sq-win-dots {
@@ -260,7 +308,57 @@
   min-width: 0;
 }
 
+.quartz .sq-window-right {
+  container-type: inline-size;
+}
+
+.quartz .sq-feed-row {
+  display: grid;
+  grid-template-columns: 46px 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.quartz .sq-feed-details {
+  display: contents;
+}
+
+.quartz .sq-feed-mark {
+  width: 18px;
+  height: 16px;
+  object-fit: contain;
+}
+
+@container (max-width: 480px) {
+  .quartz .sq-feed-row {
+    grid-template-columns: 18px minmax(0, 1fr) auto;
+    gap: 6px 10px;
+    align-items: start;
+  }
+
+  .quartz .sq-feed-details .data {
+    grid-area: 1 / 3;
+  }
+
+  .quartz .sq-feed-row > :last-child {
+    grid-column: 2 / -1;
+  }
+}
+
+@media (hover: hover) {
+  .quartz .sq-feed-row:hover {
+    background-color: var(--success-wash);
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .quartz .sq-feed-row:not([data-force-reduced-motion] *) {
+    transition: background-color var(--dur-fast) ease-out;
+  }
+}
+
 .quartz .sq-prompt-bar {
+  padding: 6px 6px 6px 12px;
   border: 1px solid var(--line-frame);
   border-radius: var(--radius-soft);
   background-color: var(--surface-page);
@@ -268,7 +366,7 @@
 }
 
 .quartz .sq-prompt-bar:focus-within {
-  border-color: #2563eb;
+  border-color: var(--action-solid);
 }
 
 .quartz .sq-prompt-bar .sq-prompt-input {
@@ -285,29 +383,100 @@
   outline: none !important;
 }
 
-.quartz .sq-prompt-input::placeholder {
+.quartz .sq-prompt-input input {
+  padding: 0;
+  height: 28px;
+}
+
+.quartz .sq-prompt-input input::placeholder {
+  font: var(--type-body-sm);
   color: var(--text-3);
 }
 
-/* Source ecosystem brand strip */
+.quartz .sq-prompt-bar button {
+  width: 28px;
+  height: 28px;
+}
+
+.quartz .sq-prompt-bar button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.quartz .sq-source-group {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 16px 32px;
+}
+
 .quartz .sq-source-logo {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  padding-block: 8px;
+  white-space: nowrap;
+  font: 600 17px/1.3 var(--font-sans);
+  letter-spacing: -0.015em;
   color: var(--text-2);
-  opacity: 0.88;
-  transition: color var(--dur-fast) var(--ease-step), opacity var(--dur-fast) var(--ease-step);
+}
+
+.quartz .sq-source-logo img {
+  height: 24px;
+  width: auto;
+  max-width: 40px;
+  object-fit: contain;
+}
+
+.quartz .sq-source-group[aria-hidden='true'] {
+  display: none;
 }
 
 @media (hover: hover) {
+  .quartz .sq-source-logo img {
+    filter: grayscale(1);
+    opacity: 0.7;
+    transition: filter var(--dur-base) ease-out, opacity var(--dur-base) ease-out;
+  }
+
+  .quartz .sq-source-logo:hover img {
+    filter: none;
+    opacity: 1;
+  }
+
   .quartz .sq-source-logo:hover {
     color: var(--text-1);
-    opacity: 1;
   }
 }
 
-.quartz .sq-source-mark {
-  width: 17px;
-  height: 17px;
-  flex-shrink: 0;
+@keyframes sq-source-scroll {
+  to { transform: translateX(-100%); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .quartz .sq-sources:not([data-force-reduced-motion] *) {
+    & .sq-source-track {
+      display: flex;
+      overflow: hidden;
+      mask-image: linear-gradient(to right, transparent, black 7%, black 93%, transparent);
+    }
+
+    & .sq-source-group {
+      display: flex;
+      flex: none;
+      min-width: 100%;
+      flex-wrap: nowrap;
+      justify-content: space-around;
+      gap: 56px;
+      padding-inline: 28px;
+      animation: sq-source-scroll 36s linear infinite;
+    }
+
+    @media (hover: hover) {
+      & .sq-source-track:hover .sq-source-group {
+        animation-play-state: paused;
+      }
+    }
+  }
 }

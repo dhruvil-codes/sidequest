@@ -44,6 +44,14 @@ export function LandingPage() {
   const authError = searchParams.get('auth_error');
   const isReadyUser = authenticated && Boolean(account?.onboarded);
   const primaryHref = isReadyUser ? '/workspace' : '/auth/context/start';
+  const heroButtonProps = {
+    variant: 'primary',
+    size: 'lg',
+    arrow: true,
+    nativeButton: false,
+    role: 'link',
+    className: 'sq-hero-action gap-2',
+  } as const;
 
   const dismissNotice = () => {
     const next = new URLSearchParams(searchParams);
@@ -164,12 +172,7 @@ export function LandingPage() {
 
               <div className="mt-6 flex flex-wrap items-center gap-3">
                 <Button
-                  variant="primary"
-                  size="lg"
-                  arrow
-                  nativeButton={false}
-                  role="link"
-                  className="context-connect-btn gap-2"
+                  {...heroButtonProps}
                   data-testid="hero-primary-cta"
                   render={<a href={primaryHref} />}
                 >
@@ -177,14 +180,8 @@ export function LandingPage() {
                   <span>{isReadyUser ? 'Open workspace' : 'Connect with Context.dev'}</span>
                 </Button>
 
-                <Button
-                  variant="secondary"
-                  size="lg"
-                  nativeButton={false}
-                  role="link"
-                  render={<a href="#how-it-works" />}
-                >
-                  See how it works
+                <Button {...heroButtonProps} render={<a href="#how-it-works" />}>
+                  <span>See how it works</span>
                 </Button>
               </div>
 

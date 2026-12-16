@@ -1,0 +1,45 @@
+@keyframes sq-hero-enter {
+  from {
+    opacity: 0;
+  }
+}
+
+.quartz .sq-showcase-window [data-motion='reveal'] {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .quartz .sq-editorial-canvas {
+    & :has(> .sq-hero-subtitle) > * {
+      animation: sq-hero-enter 300ms ease-out backwards;
+    }
+
+    & .sq-hero-subtitle {
+      animation-delay: 100ms;
+    }
+
+    & .sq-hero-subtitle + div {
+      animation-delay: 200ms;
+    }
+
+    & .sq-hero-subtitle + div + div {
+      animation-delay: 300ms;
+    }
+
+    & .sq-showcase-window {
+      animation: sq-hero-enter 420ms var(--sq-ease-out) 400ms backwards;
+    }
+
+    & .sq-backdrop {
+      animation: sq-hero-enter 420ms var(--sq-ease-out) 300ms backwards;
+    }
+
+    & :is(.sq-showcase-window, .sq-hero-subtitle + div):focus-within {
+      animation-delay: -1s;
+    }
+
+    & :is(.sq-showcase-window, .sq-backdrop, :has(> .sq-hero-subtitle) > *):is([data-force-reduced-motion], [data-force-reduced-motion] *) {
+      animation: none;
+    }
+  }
+}

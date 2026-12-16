@@ -20,9 +20,11 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
+    "@cloudflare/kumo": "2.21.0",
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/geist-mono": "^5.3.1",
     "@fortawesome/free-solid-svg-icons": "^7.3.1",
+    "@phosphor-icons/react": "^2.1.10",
     "@tailwindcss/postcss": "^4.3.5",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -32,7 +34,7 @@
     "react-dom": "^19.1.0",
     "react-router-dom": "^7.6.0",
     "tailwind-merge": "^3.7.3",
-    "zod": "^3.25.0"
+    "zod": "^4.0.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.52.0",

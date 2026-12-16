@@ -2,8 +2,9 @@
 
 import {Button as ButtonPrimitive} from '@base-ui/react/button';
 import {Toggle as TogglePrimitive} from '@base-ui/react/toggle';
+import {Button as KumoButton, LinkButton, buttonVariants as kumoVariants} from '@cloudflare/kumo';
 import {cva, type VariantProps} from 'class-variance-authority';
-import {createContext, useContext, useEffect, useMemo, useRef, type ReactNode, type Ref} from 'react';
+import {createContext, isValidElement, useContext, useEffect, useMemo, useRef, type ComponentProps, type ReactNode, type Ref} from 'react';
 import {Icon, ArrowRight, CircleDash} from '@/components/quartz/icon';
 import type {Kind} from '@/lib/quartz/kind';
 import {cn, controlHeight, mergeClass, mergeRefs} from '@/lib/quartz/utils';
@@ -143,7 +144,7 @@ function ButtonSize({size, children}: {size: 'xs' | 'sm' | 'default'; children?:
 }
 
 function Button({
-  className, variant, size: sizeProp,  pending, pendingLabel, arrow, disabled, focusableWhenDisabled,
+  className, variant, size: sizeProp, render, pending, pendingLabel, arrow, disabled, focusableWhenDisabled,
   pressed, defaultPressed, onPressedChange, kind, children, ref, ...props
 }: ButtonProps) {
   const scoped = useContext(ButtonSizeContext);
@@ -170,7 +171,19 @@ function Button({
       </span>
     : label;
   const tail = showArrow && <Icon icon={ArrowRight} size={16} data-slot="button-arrow" data-icon="inline-end" className="rtl:-scale-x-100"/>;
-  const classes = mergeClass(buttonVariants({variant: v, size}), className);
+  const kumoSize = size === 'default' || size === 'icon' ? 'base'
+    : size === 'icon-xs' ? 'xs' : size === 'icon-sm' ? 'sm' : size === 'icon-lg' ? 'lg' : size;
+  const primary = {variant: 'primary', size: kumoSize} as const;
+  // Keep router links and custom render functions in control of their own navigation.
+  const anchor = isValidElement<ComponentProps<'a'>>(render) && render.type === 'a';
+  const target = anchor ? <LinkButton {...render.props} {...primary} />
+    : render ?? <KumoButton {...primary} />;
+  const classes = mergeClass([
+    'sq-action max-w-full justify-center whitespace-nowrap',
+    render && !anchor && kumoVariants(primary),
+    size.startsWith('icon') && 'sq-icon-action',
+    pending && 'cursor-progress',
+  ], className);
 
   // Base UI Toggle has no focusableWhenDisabled, so a disabled toggle that must stay in the tab order
   // stays enabled for the browser, says aria-disabled, carries data-disabled for the styles, and cancels
@@ -179,6 +192,7 @@ function Button({
     const softDisabled = !!disabled && !!focusableWhenDisabled;
     // Base UI Toggle sets no data-disabled of its own, so the native-disabled case gets it here too.
     return <TogglePrimitive
+      render={target as TogglePrimitive.Props['render']}
       data-slot="button"
       data-variant={v}
       data-kind={kind}
@@ -195,6 +209,7 @@ function Button({
   }
 
   return <ButtonPrimitive
+    render={target}
     data-slot="button"
     data-variant={v}
     ref={mergedRef}
