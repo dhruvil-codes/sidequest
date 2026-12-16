@@ -19,9 +19,85 @@
   --color-kumo-brand: #942a29;
 }
 
+.quartz .sq-action[data-variant='link'] {
+  --color-kumo-brand: transparent;
+  --kumo-button-emphasis-bg: transparent;
+  --kumo-button-emphasis-ring: transparent;
+  background: transparent !important;
+  background-color: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  color: var(--text-1) !important;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border-radius: 0.25rem;
+
+  &::before,
+  &::after,
+  & > span.absolute[aria-hidden='true'] {
+    display: none;
+  }
+
+  &:hover {
+    background: transparent !important;
+    background-color: transparent !important;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1px;
+  }
+}
+
+.quartz .sq-action.sq-credit-pill-warn {
+  --color-kumo-brand: #fef3c7;
+  --kumo-button-emphasis-bg: #fef3c7;
+  --kumo-button-emphasis-ring: #f59e0b;
+  background: #fef3c7 !important;
+  background-color: #fef3c7 !important;
+  border: 1px solid #f59e0b !important;
+  box-shadow: none !important;
+  color: #78350f !important;
+
+  &::before,
+  &::after,
+  & > span.absolute[aria-hidden='true'] {
+    display: none;
+  }
+
+  &:hover {
+    background: #fde68a !important;
+    background-color: #fde68a !important;
+  }
+}
+
+.quartz .sq-action-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  padding-inline: 0.375rem;
+  border-radius: 9999px;
+  background-color: rgb(255 255 255 / 18%);
+  color: white;
+}
+
 .quartz .sq-action:focus-visible {
   outline: 2px solid var(--color-kumo-brand);
   outline-offset: 3px;
+}
+
+.quartz .sq-action[data-variant='link']:focus-visible {
+  outline-color: #12251d;
+}
+
+@layer utilities {
+  .quartz .sq-action[data-variant='link'] {
+    color: var(--text-1) !important;
+  }
+
+  .quartz .sq-action.sq-credit-pill-warn {
+    color: #78350f !important;
+  }
 }
 
 .quartz .sq-editorial-canvas .sq-hero-action[data-slot='button'][href] {

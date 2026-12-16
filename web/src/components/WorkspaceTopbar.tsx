@@ -74,7 +74,7 @@ export function WorkspaceTopbar({
             <span className="hidden sm:inline">Saved &amp; Applied</span>
             <span className="sm:hidden">Saved</span>
             {trackerCount > 0 && (
-              <span className="type-label-sm text-text-3 data">{trackerCount}</span>
+              <span className="sq-action-count type-label-sm data">{trackerCount}</span>
             )}
           </Button>
 

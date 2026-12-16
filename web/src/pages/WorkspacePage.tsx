@@ -568,8 +568,13 @@ export function WorkspacePage() {
       if (res.usage) {
         setUsage(res.usage);
       }
+      const creditsUsed = res.resumeAudit.parseCreditsUsed;
+      const creditNote =
+        creditsUsed === 0
+          ? '0 credits (demo)'
+          : `${creditsUsed} credit${creditsUsed === 1 ? '' : 's'}`;
       toast.success(
-        `Resume audited (${res.readinessAudit.readinessScore}/100 Readiness Score, 1 credit)`
+        `Resume audited (${res.readinessAudit.readinessScore}/100 Readiness Score, ${creditNote})`
       );
     } catch (err) {
       if (err instanceof ApiClientError && (err.status === 402 || err.code === 'USAGE_EXCEEDED')) {
