@@ -20,13 +20,13 @@ import { prepareContextOAuth } from '../lib/api';
 import { CATEGORY_KIND } from '../lib/categoryKind';
 import { CATEGORY_LABELS } from '../lib/format';
 import { BrandMark } from './BrandMark';
-import { HeroBackdropSvg } from './HeroBackdropSvg';
 
 type ShowcaseTab = 'daily_feed' | 'deep_prep' | 'live_monitors';
 
 interface FeedMatchRow {
   amount: string;
   org: string;
+  logo: string;
   title: string;
   reason: string;
   category: OpportunityCategory;
@@ -42,6 +42,7 @@ const DAILY_FEED_ROWS: FeedMatchRow[] = [
   {
     amount: '$100k',
     org: 'Cloudflare',
+    logo: '/sources/cloudflare.svg',
     title: 'Cloudflare Startup Credits',
     reason: 'Matches your TypeScript & edge worker repos',
     category: 'startup_credits',
@@ -49,6 +50,7 @@ const DAILY_FEED_ROWS: FeedMatchRow[] = [
   {
     amount: '$50k',
     org: 'Mozilla Builders',
+    logo: '/sources/mozilla-brand.svg',
     title: 'Mozilla Builders Open AI Grant',
     reason: 'Matches your open-source AI agent tooling',
     category: 'grant',
@@ -56,6 +58,7 @@ const DAILY_FEED_ROWS: FeedMatchRow[] = [
   {
     amount: '$25k',
     org: 'Devpost AI Labs',
+    logo: '/sources/devpost.svg',
     title: 'Agentic Web Builders Sprint',
     reason: 'Solo builder track, closes in 6 days',
     category: 'hackathon',
@@ -138,6 +141,7 @@ export function HeroShowcase({
   const [promptValue, setPromptValue] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const meta = TAB_META[activeTab];
+  const actionLabel = isReadyUser ? 'Open workspace' : 'Connect with Context.dev';
 
   const handlePromptSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -167,7 +171,7 @@ export function HeroShowcase({
 
   return (
     <div data-testid="hero-showcase" className="sq-showcase-stage">
-      <HeroBackdropSvg />
+      <img className="sq-backdrop" src="/meadow.jpeg" alt="" />
 
       {/* Centered top notched tab dock */}
       <div className="sq-notch-wrap">
@@ -273,8 +277,8 @@ export function HeroShowcase({
                 size="sm"
                 value={promptValue}
                 onChange={(e) => setPromptValue(e.target.value)}
-                placeholder="Ask Sidequest to prep an application..."
-                aria-label="Enter a GitHub or portfolio link to prep with Sidequest"
+                placeholder="GitHub or portfolio link"
+                aria-label="GitHub or portfolio link"
                 data-testid="hero-url-input"
                 className="sq-prompt-input"
               />
@@ -283,7 +287,7 @@ export function HeroShowcase({
                 variant="secondary"
                 size="icon-xs"
                 disabled={submitting}
-                aria-label="Connect with Context.dev to prep an application"
+                aria-label={actionLabel}
               >
                 <Icon icon={ArrowRight} size={12} />
               </Button>
@@ -304,12 +308,13 @@ export function HeroShowcase({
                     {DAILY_FEED_ROWS.map((row) => (
                       <div
                         key={row.title}
-                        className="rule-row flex items-center justify-between gap-3 px-4 py-3.5"
+                        className="sq-feed-row rule-row px-4 py-3.5"
                       >
-                        <div className="flex min-w-0 items-baseline gap-4">
-                          <span className="w-12 shrink-0 type-label text-text-1 data">
+                        <div className="sq-feed-details">
+                          <span className="type-label text-text-1 data">
                             {row.amount}
                           </span>
+                          <img className="sq-feed-mark" src={row.logo} alt="" />
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-baseline gap-x-2">
                               <span className="type-label text-text-1">{row.title}</span>
@@ -417,7 +422,7 @@ export function HeroShowcase({
                 role="link"
                 render={<a href={ctaHref} />}
               >
-                Try with your GitHub
+                {actionLabel}
               </Button>
             </div>
           </div>

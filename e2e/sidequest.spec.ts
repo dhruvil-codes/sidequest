@@ -102,7 +102,7 @@ test.describe('Sidequest Full E2E Verification (Restored Hero + Multi-Section La
       const h1Style = h1 ? getComputedStyle(h1) : null;
       const bodyStyle = getComputedStyle(document.body);
 
-      const brandSvg = document.querySelector('header svg[aria-label="sidequest"]');
+      const brandSvg = document.querySelector('header svg[aria-label="Sidequest"]');
       const brandRect = brandSvg ? brandSvg.getBoundingClientRect() : null;
       const brandViewBox = brandSvg ? brandSvg.getAttribute('viewBox') : null;
 
@@ -162,7 +162,13 @@ test.describe('Sidequest Full E2E Verification (Restored Hero + Multi-Section La
     });
 
     expect(landingAudit.brandVisible).toBe(true);
-    expect(landingAudit.brandViewBox).toBe('-3 -4 779 129');
+    expect(landingAudit.brandViewBox).toBe('40 46 880 254');
+    const home = page.getByRole('banner').getByRole('link', { name: 'Sidequest', exact: true });
+    await expect(home).toHaveAttribute('href', '/');
+    const logo = home.locator('svg.sq-holiday');
+    await expect(logo.locator('path.sq-glyph')).toHaveCount(9);
+    await expect(logo.locator('.sq-hat')).toHaveCSS('opacity', '1');
+    await expect(logo.locator('.sq-stage > rect')).toHaveAttribute('pointer-events', 'all');
     expect(landingAudit.loadedFonts.some((f) => /geist/i.test(f))).toBe(true);
     expect(landingAudit.bodyFont).toMatch(/geist/i);
     expect(landingAudit.h1Font).toMatch(/geist/i);

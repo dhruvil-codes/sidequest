@@ -273,21 +273,21 @@
 }
 
 /* Context.dev official brand blue CTA & mark */
-.quartz .context-connect-btn {
+.quartz :is(.context-connect-btn:not([href='/workspace']), [data-slot='button'][href='/auth/context/start']) {
   background-color: #2563eb !important;
   background-image: none !important;
   color: #ffffff !important;
   border-color: #2563eb !important;
   --frame-color: #2563eb;
 }
-.quartz .context-connect-btn:hover:not([data-disabled]):not(:disabled) {
+.quartz :is(.context-connect-btn:not([href='/workspace']), [data-slot='button'][href='/auth/context/start']):hover:not([data-disabled]):not(:disabled) {
   background-color: #1d4ed8 !important;
   background-image: none !important;
   color: #ffffff !important;
   border-color: #1d4ed8 !important;
   --frame-color: #1d4ed8;
 }
-.quartz .context-connect-btn:focus-visible {
+.quartz :is(.context-connect-btn:not([href='/workspace']), [data-slot='button'][href='/auth/context/start']):focus-visible {
   outline-color: #2563eb;
 }
 .quartz .context-brand-mark {
