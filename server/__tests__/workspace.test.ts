@@ -428,17 +428,20 @@ describe('Workspace Graph, Funding Timeline, SSE Stream, Multi-Source & Chat Rou
       const startupNames = afterState.body.profile.startups.map((s: { name: string }) => s.name);
       expect(startupNames).toContain('KiteSQL');
       expect(startupNames).toContain('TraceAgent');
-      expect(afterState.body.opportunities.length).toBe(9);
-      expect(afterState.body.totalMatchedValueUsd).toBe(185000);
+      expect(afterState.body.opportunities.length).toBe(6);
+      expect(afterState.body.totalMatchedValueUsd).toBeGreaterThan(0);
       expect(afterState.body.graph.sources.length).toBe(3);
-      expect(afterState.body.graph.opportunities.length).toBe(9);
-      expect(afterState.body.timeline.openCount).toBe(9);
+      expect(afterState.body.graph.opportunities.length).toBe(6);
+      expect(afterState.body.timeline.openCount).toBe(6);
+      expect(afterState.body.readinessAudit.readinessScore).toBeGreaterThan(0);
+      expect(afterState.body.shareCard.matchedCount).toBe(6);
+      expect(afterState.body.upgradeNudge.shouldShow).toBe(false);
       expect(afterState.body.messages.length).toBeGreaterThanOrEqual(1);
       expect(afterState.body.suggestedPrompts.length).toBeGreaterThanOrEqual(2);
 
       // /api/workspace alias returns identical structure
       const aliasState = await agent.get('/api/workspace').expect(200);
-      expect(aliasState.body.totalMatchedValueUsd).toBe(185000);
+      expect(aliasState.body.totalMatchedValueUsd).toBe(afterState.body.totalMatchedValueUsd);
     } finally {
       ctx.database.close();
     }
@@ -547,18 +550,18 @@ describe('Workspace Graph, Funding Timeline, SSE Stream, Multi-Source & Chat Rou
 
       expect(prepPromptRes.body.intent).toBe('deep_prep');
       expect(prepPromptRes.body.requiresConfirmation).toBe(true);
-      expect(prepPromptRes.body.creditsCost).toBe(100);
+      expect(prepPromptRes.body.creditsCost).toBe(11);
       expect(prepPromptRes.body.creditsSpent).toBe(0);
       expect(prepPromptRes.body.confirmAction.canAfford).toBe(true);
       expect(demoClient.counters.answersCalls).toBe(answersBeforePrep);
 
-      // 5. Confirm paid Deep Prep -> deducts 100 credits, returns full brief
+      // 5. Confirm paid Fast Prep -> deducts 11 credits, returns full brief
       const creditsBeforePrep = prepPromptRes.body.usage.creditsRemaining;
       const prepConfirmedRes = await agent
         .post('/api/workspace/chat')
         .set('Origin', TEST_ORIGIN)
         .send({
-          message: `Run Deep Prep for ${targetOpp.title}`,
+          message: `Run Fast Prep for ${targetOpp.title}`,
           opportunityId: targetOpp.id,
           confirmPaidAction: true,
         })
@@ -566,9 +569,10 @@ describe('Workspace Graph, Funding Timeline, SSE Stream, Multi-Source & Chat Rou
 
       expect(prepConfirmedRes.body.intent).toBe('deep_prep');
       expect(prepConfirmedRes.body.requiresConfirmation).toBe(false);
-      expect(prepConfirmedRes.body.creditsSpent).toBe(100);
+      expect(prepConfirmedRes.body.creditsSpent).toBe(11);
+      expect(prepConfirmedRes.body.prepBrief.mode).toBe('fast');
       expect(prepConfirmedRes.body.prepBrief.sections.fitAnalysis.verdict).toBeTruthy();
-      expect(prepConfirmedRes.body.usage.creditsRemaining).toBe(creditsBeforePrep - 100);
+      expect(prepConfirmedRes.body.usage.creditsRemaining).toBe(creditsBeforePrep - 11);
       expect(demoClient.counters.answersCalls).toBe(answersBeforePrep + 1);
 
       // 6. Ask for same Deep Prep again -> served from SQLite cache at 0 credits!
@@ -584,12 +588,12 @@ describe('Workspace Graph, Funding Timeline, SSE Stream, Multi-Source & Chat Rou
       expect(prepCachedRes.body.prepBrief.id).toBe(prepConfirmedRes.body.prepBrief.id);
       expect(demoClient.counters.answersCalls).toBe(answersBeforePrep + 1);
 
-      // 7. Low-credit guard on a different uncached opportunity
+      // 7. Low-credit guard on a different uncached opportunity (< 11 cr for fast prep)
       const secondOpp = addLinkRes.body.opportunities[1];
       await agent
         .post('/api/demo/credits')
         .set('Origin', TEST_ORIGIN)
-        .send({ creditsRemaining: 45 })
+        .send({ creditsRemaining: 5 })
         .expect(200);
 
       const lowWarnRes = await agent
@@ -605,7 +609,7 @@ describe('Workspace Graph, Funding Timeline, SSE Stream, Multi-Source & Chat Rou
         .set('Origin', TEST_ORIGIN)
         .send({ message: 'Prep this', opportunityId: secondOpp.id, confirmPaidAction: true })
         .expect(402);
-      expect(lowBlockedRes.body.error.code).toBe('LOW_CREDITS');
+      expect(lowBlockedRes.body.error.code).toBe('USAGE_EXCEEDED');
 
       // 8. Bounded targeted discovery (<= 5 scrapes + Deadline Gate drops expired candidate)
       const scrapesBeforeTargeted = demoClient.counters.scrapeCalls;

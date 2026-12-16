@@ -6,6 +6,8 @@ export const OPPORTUNITY_CATEGORIES = [
   'hackathon',
   'fellowship',
   'bounty',
+  'dev_perks',
+  'travel_grant',
 ] as const;
 
 export type OpportunityCategory = (typeof OPPORTUNITY_CATEGORIES)[number];
@@ -43,6 +45,7 @@ export const SOURCE_KINDS = [
   'linkedin',
   'portfolio',
   'startup',
+  'resume',
   'other',
 ] as const;
 
@@ -54,21 +57,37 @@ export const CATEGORY_QUARTZ_KIND = {
   hackathon: 'deploy',
   fellowship: 'key',
   bounty: 'model',
-} as const satisfies Record<OpportunityCategory, string>;
+  dev_perks: 'agent',
+  travel_grant: 'key',
+} as const satisfies Record<OpportunityCategory, 'run' | 'agent' | 'deploy' | 'key' | 'model'>;
 
 export type QuartzKind = (typeof CATEGORY_QUARTZ_KIND)[OpportunityCategory];
 
-export const DEEP_PREP_CREDIT_COST = 100;
+export type PrepBriefMode = 'fast' | 'ultra';
+export const FAST_PREP_CREDIT_COST = 11;
+export const ULTRA_PREP_CREDIT_COST = 100;
+/** Legacy alias kept = 100 for backwards compatibility */
+export const DEEP_PREP_CREDIT_COST = ULTRA_PREP_CREDIT_COST;
 export const LOW_CREDIT_WARNING_THRESHOLD = 150;
-export const MAX_MONITORS = 6;
+export const MAX_MONITORS = 8;
 export const MAX_PENDING_URLS = 5;
-export const CONTEXT_BILLING_URL = 'https://www.context.dev/settings/billing';
+export const CONTEXT_BILLING_URL = 'https://context.dev/dashboard/subscription';
+
+export const MONITOR_CADENCES = ['every_3_days', 'weekly', 'daily'] as const;
+export type MonitorCadence = (typeof MONITOR_CADENCES)[number];
+
+export const TELEMETRY_CLIENT_EVENTS = [
+  'share_card_exported',
+  'upgrade_cta_shown',
+  'upgrade_cta_clicked',
+] as const;
+export type TelemetryClientEvent = (typeof TELEMETRY_CLIENT_EVENTS)[number];
 
 export const SCAN_STEP_LABELS: Record<1 | 2 | 3 | 4, string> = {
   1: 'Reading your public profile and projects...',
   2: 'Scanning live grants, credits, and hackathons...',
   3: 'Verifying open deadlines and eligibility...',
-  4: 'Setting up your daily Context.dev monitors...',
+  4: 'Setting up your Context.dev deadline monitors...',
 };
 
 export interface UsageDTO {
@@ -77,6 +96,7 @@ export interface UsageDTO {
   creditsUsed: number;
   planName: string;
   lowCreditWarning: boolean;
+  canRunFastPrep: boolean;
   canRunDeepPrep: boolean;
   upgradeUrl: string;
   cachedAt: string;
@@ -136,6 +156,7 @@ export interface BrandDTO {
   name: string;
   logoUrl: string | null;
   accentColor: string;
+  logoSource?: 'logo_link' | 'brand_api' | 'monogram';
 }
 
 export interface EligibilityCheckDTO {
@@ -201,6 +222,8 @@ export interface PrepBriefSectionsDTO {
 export interface PrepBriefDTO {
   id: string;
   opportunityId: string;
+  mode: PrepBriefMode;
+  upgradedFromFast?: boolean;
   sections: PrepBriefSectionsDTO;
   markdown: string;
   creditsSpent: number;
@@ -212,10 +235,144 @@ export interface MonitorDTO {
   label: string;
   target: string;
   kind: 'default' | 'custom';
+  monitorType?: 'search' | 'page';
   active: boolean;
-  schedule: 'daily';
+  schedule: MonitorCadence;
   lastRunAt: string | null;
   changesCount: number;
+}
+
+export interface ProofPointDTO {
+  id: string;
+  category: 'project' | 'metric' | 'education' | 'award' | 'stack';
+  headline: string;
+  detail: string;
+  evidenceSource: 'resume' | 'github' | 'portfolio' | 'linkedin' | 'x';
+}
+
+export interface ReadinessCheckItemDTO {
+  id: string;
+  label: string;
+  passed: boolean;
+  hint: string;
+  impactWeight: number;
+}
+
+export interface ReadinessGapDTO {
+  id: string;
+  label: string;
+  hint: string;
+  impactWeight: number;
+}
+
+export interface ReadinessAuditDTO {
+  readinessScore: number;
+  checks: ReadinessCheckItemDTO[];
+  gaps: ReadinessGapDTO[];
+  proofPoints: ProofPointDTO[];
+  hasResume: boolean;
+  computedAt: string;
+}
+
+export interface ResumeSummaryDTO {
+  fileName: string;
+  extension: 'pdf' | 'docx';
+  uploadedAt: string;
+  wordCount: number;
+  backgroundLine: string | null;
+  extractedSkills: string[];
+  extractedHighlights: string[];
+  parseCreditsUsed: number;
+}
+
+export interface ResumeAuditDTO {
+  fileName: string;
+  extension: 'pdf' | 'docx';
+  uploadedAt: string;
+  wordCount: number;
+  readinessScore: number;
+  extractedSkills: string[];
+  extractedHighlights: string[];
+  backgroundLine: string | null;
+  proofPoints: ProofPointDTO[];
+  readinessChecks: ReadinessCheckItemDTO[];
+  parseCreditsUsed: number;
+}
+
+export interface ShareCardDTO {
+  handle: string;
+  matchedCount: number;
+  totalMatchedValueUsd: number;
+  readinessScore: number;
+  topMatchScore: number;
+  topMatches: Array<{
+    title: string;
+    organization: string;
+    category: OpportunityCategory;
+    valueDisplay: string;
+    valueUsd: number;
+    matchScore: number;
+  }>;
+  categoriesBreakdown: WorkspaceGraphCategoryTotalDTO[];
+  attributionLine: string;
+}
+
+export interface UpgradeNudgeDTO {
+  shouldShow: boolean;
+  reason: 'low_credits' | 'monitor_limit' | null;
+  creditsRemaining: number | null;
+  activeMonitors: number;
+  maxMonitors: number;
+  upgradeUrl: string;
+}
+
+export interface BatchPrepRequestDTO {
+  opportunityIds?: string[];
+  mode?: PrepBriefMode;
+}
+
+export type BatchPrepRequest = BatchPrepRequestDTO;
+
+export interface BatchPrepResultItemDTO {
+  opportunityId: string;
+  title: string;
+  status: 'generated' | 'already_prepped' | 'insufficient_credits' | 'failed';
+  mode?: PrepBriefMode;
+  creditsSpent: number;
+  error?: string;
+}
+
+export interface BatchPrepResponseDTO {
+  mode: PrepBriefMode;
+  results: BatchPrepResultItemDTO[];
+  totalCreditsSpent: number;
+  usage: UsageDTO | null;
+}
+
+export type BatchPrepResponse = BatchPrepResponseDTO;
+
+export interface AdminMetricsDTO {
+  generatedAt: string;
+  accounts: {
+    total: number;
+    onboarded: number;
+    active7d: number;
+    active30d: number;
+  };
+  usage: {
+    totalScans: number;
+    resumesParsed: number;
+    fastPreps: number;
+    ultraPreps: number;
+    batchPrepsRun: number;
+    activeMonitorsTotal: number;
+    totalCreditsConsumed: number;
+  };
+  conversionSignals: {
+    shareCardsExported: number;
+    upgradeCtaShown: number;
+    upgradeCtaClicked: number;
+  };
 }
 
 export interface ScanStepDTO {
@@ -248,6 +405,8 @@ export interface MeResponseDTO {
   demoMode: boolean;
   account: AccountSummaryDTO | null;
   usage: UsageDTO | null;
+  logoLinkEnabled?: boolean;
+  logoClientIdConfigured?: boolean;
 }
 
 export interface OpportunitiesResponseDTO {
@@ -495,6 +654,21 @@ export interface WorkspaceStateResponseDTO {
   maxMonitors: number;
   lastSyncedAt: string | null;
   usage: UsageDTO | null;
+  resumeAudit: ResumeAuditDTO | null;
+  resumeSummary: ResumeSummaryDTO | null;
+  readinessAudit: ReadinessAuditDTO;
+  shareCard: ShareCardDTO;
+  upgradeNudge: UpgradeNudgeDTO;
+  logoLinkEnabled: boolean;
+  logoClientIdConfigured: boolean;
+}
+
+export interface ResumeUploadResponseDTO {
+  resumeAudit: ResumeAuditDTO;
+  resumeSummary: ResumeSummaryDTO;
+  readinessAudit: ReadinessAuditDTO;
+  workspace: WorkspaceStateResponseDTO;
+  usage: UsageDTO | null;
 }
 
 export interface WorkspaceChatFilterDTO {
@@ -516,6 +690,7 @@ export interface WorkspaceChatResponseDTO {
   requiresConfirmation: boolean;
   confirmAction?: {
     type: 'deep_prep';
+    mode?: PrepBriefMode;
     opportunityId: string;
     opportunityTitle: string;
     creditsCost: number;
@@ -537,6 +712,9 @@ export interface WorkspaceChatResponseDTO {
 export const OpportunityCategorySchema = z.enum(OPPORTUNITY_CATEGORIES);
 export const BuilderStageSchema = z.enum(BUILDER_STAGES);
 export const ApplicationStatusSchema = z.enum(APPLICATION_STATUSES);
+export const PrepBriefModeSchema = z.enum(['fast', 'ultra']);
+export const MonitorCadenceSchema = z.enum(MONITOR_CADENCES);
+export const TelemetryClientEventSchema = z.enum(TELEMETRY_CLIENT_EVENTS);
 
 export const SetupScanRequestSchema = z.object({
   profileUrl: z.string().trim().min(1, 'Profile URL is required').max(500),
@@ -575,7 +753,13 @@ export const UpdateOpportunityRequestSchema = z
 export type UpdateOpportunityRequest = z.infer<typeof UpdateOpportunityRequestSchema>;
 
 export const PrepBriefRequestSchema = z.object({
+  mode: PrepBriefModeSchema.optional().default('fast'),
   regenerate: z.boolean().optional().default(false),
+});
+
+export const BatchPrepRequestSchema = z.object({
+  opportunityIds: z.array(z.string().trim().min(1).max(64)).max(3).optional(),
+  mode: PrepBriefModeSchema.optional().default('fast'),
 });
 
 export const PrepBriefSectionsSchema = z.object({
@@ -626,6 +810,12 @@ export const RescanProfileRequestSchema = z.object({
 export const CreateMonitorRequestSchema = z.object({
   url: z.string().trim().min(1, 'Watchlist URL is required').max(500),
   label: z.string().trim().max(100).optional(),
+  schedule: MonitorCadenceSchema.optional().default('weekly'),
+  opportunityId: z.string().trim().min(1).max(64).optional(),
+});
+
+export const WatchOpportunityRequestSchema = z.object({
+  schedule: MonitorCadenceSchema.optional().default('weekly'),
 });
 
 export const UpdateMonitorRequestSchema = z.object({
@@ -634,6 +824,16 @@ export const UpdateMonitorRequestSchema = z.object({
 
 export const DemoCreditsRequestSchema = z.object({
   creditsRemaining: z.number().int().min(0).max(100_000),
+});
+
+export const ResumeUploadRequestSchema = z.object({
+  fileName: z.string().trim().min(1, 'File name is required').max(200),
+  contentBase64: z.string().min(1, 'Resume file content is required'),
+  extension: z.enum(['pdf', 'docx']).optional(),
+});
+
+export const TelemetryEventRequestSchema = z.object({
+  eventType: TelemetryClientEventSchema,
 });
 
 export const SourceKindSchema = z.enum(SOURCE_KINDS);
@@ -663,6 +863,7 @@ export const WorkspaceChatRequestSchema = z.object({
   message: z.string().trim().min(1, 'Message cannot be empty').max(2000),
   opportunityId: z.string().trim().min(1).max(64).optional(),
   confirmPaidAction: z.boolean().optional().default(false),
+  mode: PrepBriefModeSchema.optional(),
 });
 
 export type WorkspaceChatRequest = z.infer<typeof WorkspaceChatRequestSchema>;
@@ -672,13 +873,12 @@ export type WorkspaceChatRequest = z.infer<typeof WorkspaceChatRequestSchema>;
 const BARE_HOST_SHORTHAND_RE = /^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*\.[a-zA-Z]{2,}(?:\/.*)?$/;
 
 /**
- * Normalizes bare domain shorthand like `github.com/maya-chen` to `https://github.com/maya-chen`.
- * Does NOT auto-upgrade explicit `http://` or other schemes so callers can reject insecure URLs cleanly.
- */
-/**
  * Classifies a public profile or startup URL into its SourceKind.
  */
 export function classifySourceKind(rawUrl: string): SourceKind {
+  if (rawUrl.startsWith('resume://')) {
+    return 'resume';
+  }
   try {
     const normalized = normalizeProfileUrl(rawUrl);
     const parsed = new URL(normalized);
@@ -719,6 +919,10 @@ export function classifySourceKind(rawUrl: string): SourceKind {
   }
 }
 
+/**
+ * Normalizes bare domain shorthand like `github.com/maya-chen` to `https://github.com/maya-chen`.
+ * Does NOT auto-upgrade explicit `http://` or other schemes so callers can reject insecure URLs cleanly.
+ */
 export function normalizeProfileUrl(input: string): string {
   const trimmed = input.trim();
   if (!trimmed) return '';
@@ -759,7 +963,7 @@ export function computeDaysLeft(deadlineIso: string | null, nowUtc: Date = new D
 }
 
 /**
- * Formats a structured Deep Prep Brief into clean Markdown for 1-click clipboard export.
+ * Formats a structured Prep Brief into clean Markdown for 1-click clipboard export.
  */
 export function formatPrepBriefMarkdown(
   title: string,
@@ -827,7 +1031,8 @@ export function buildUsageDTO(params: {
     creditsUsed,
     planName: params.planName,
     lowCreditWarning: creditsRemaining < LOW_CREDIT_WARNING_THRESHOLD,
-    canRunDeepPrep: creditsRemaining >= DEEP_PREP_CREDIT_COST,
+    canRunFastPrep: creditsRemaining >= FAST_PREP_CREDIT_COST,
+    canRunDeepPrep: creditsRemaining >= ULTRA_PREP_CREDIT_COST,
     upgradeUrl: CONTEXT_BILLING_URL,
     cachedAt: params.cachedAt,
   };

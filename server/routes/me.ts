@@ -17,6 +17,7 @@ export function createMeRouter(deps: {
   router.get(
     '/api/me',
     asyncHandler(async (req: Request, res: Response) => {
+      const logoLinkEnabled = config.contextLogoClientId.trim().length > 0;
       const resolved = getActiveSessionAndAccount(req, database);
       if (!resolved) {
         const body: MeResponseDTO = {
@@ -24,6 +25,8 @@ export function createMeRouter(deps: {
           demoMode: config.demoMode,
           account: null,
           usage: null,
+          logoLinkEnabled,
+          logoClientIdConfigured: logoLinkEnabled,
         };
         res.status(200).json(body);
         return;
@@ -58,6 +61,8 @@ export function createMeRouter(deps: {
           needsReconnect,
         },
         usage,
+        logoLinkEnabled,
+        logoClientIdConfigured: logoLinkEnabled,
       };
       res.status(200).json(body);
     })

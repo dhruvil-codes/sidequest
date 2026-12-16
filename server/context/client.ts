@@ -1,5 +1,6 @@
 import type {
   BuilderStage,
+  MonitorCadence,
   MonitorDTO,
   OpportunityCategory,
   PrepBriefSectionsDTO,
@@ -46,10 +47,19 @@ export interface ScrapedOpportunityJson {
   }>;
 }
 
+export interface ScrapeMetadata {
+  title?: string;
+  description?: string;
+  publishedTime?: string;
+  modifiedTime?: string;
+  [key: string]: unknown;
+}
+
 export interface ScrapeResult {
   url: string;
   markdown: string;
   json: ScrapedOpportunityJson;
+  metadata?: ScrapeMetadata;
   changes?: {
     changed: boolean;
     summary: string | null;
@@ -58,7 +68,10 @@ export interface ScrapeResult {
 
 export interface SearchParams {
   query: string;
+  numResults?: number;
+  /** Legacy alias for numResults (capped at 10) */
   limit?: number;
+  highlights?: boolean;
   freshness?: string;
   includeDomains?: string[];
   excludeDomains?: string[];
@@ -71,9 +84,18 @@ export interface SearchResultItem {
 }
 
 export interface AnswersParams {
-  query: string;
+  /** Primary Context.dev v1 task prompt (max 2000 chars) */
+  task?: string;
+  /** Legacy alias for task */
+  query?: string;
+  /** Context.dev v1 controls.sources URLs (max 20) */
+  sources?: string[];
+  /** Legacy alias for sources */
   urls?: string[];
   mode: 'fast' | 'ultra';
+  /** Context.dev v1 example object (NOT JSON Schema) */
+  jsonFormatExample?: Record<string, unknown>;
+  /** Legacy alias for jsonFormatExample */
   jsonFormat?: Record<string, unknown>;
 }
 
@@ -81,6 +103,7 @@ export interface AnswersResult {
   answer: string;
   structured?: PrepBriefSectionsDTO | Record<string, unknown>;
   sources?: string[];
+  partial?: boolean;
 }
 
 export interface BrandRetrieveResult {
@@ -90,16 +113,34 @@ export interface BrandRetrieveResult {
   accentColor: string;
 }
 
+export interface ParseFileParams {
+  buffer: Buffer;
+  extension: 'pdf' | 'docx';
+  filename?: string;
+}
+
+export interface ParseFileResult {
+  markdown: string;
+  creditsUsed: number;
+}
+
+export interface CreateMonitorParams {
+  label: string;
+  target: string;
+  kind: 'default' | 'custom';
+  type?: 'search' | 'page';
+  schedule?: MonitorCadence;
+  instructions?: string;
+}
+
 export interface ContextDevClient {
   scrape(uid: string, params: ScrapeParams): Promise<ScrapeResult>;
   search(uid: string, params: SearchParams): Promise<SearchResultItem[]>;
   answers(uid: string, params: AnswersParams): Promise<AnswersResult>;
-  brandRetrieve(uid: string, domain: string): Promise<BrandRetrieveResult>;
+  parseFile(uid: string, params: ParseFileParams): Promise<ParseFileResult>;
+  brandRetrieve(uid: string, domain: string): Promise<BrandRetrieveResult | null>;
   listMonitors(uid: string): Promise<MonitorDTO[]>;
-  createMonitor(
-    uid: string,
-    params: { label: string; target: string; kind: 'default' | 'custom' }
-  ): Promise<MonitorDTO>;
+  createMonitor(uid: string, params: CreateMonitorParams): Promise<MonitorDTO>;
   updateMonitor(
     uid: string,
     monitorId: string,

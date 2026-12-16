@@ -3,16 +3,24 @@ import {
   CATEGORY_QUARTZ_KIND,
   classifySourceKind,
   computeDaysLeft,
+  CONTEXT_BILLING_URL,
+  LOW_CREDIT_WARNING_THRESHOLD,
+  MAX_MONITORS,
   OPPORTUNITY_CATEGORIES,
   type BuilderProfileDTO,
   type DeadlineBucketKey,
   type ExtractedStartupDTO,
   type FundingTimelineDTO,
+  type MonitorDTO,
   type OpportunityCardDTO,
   type OpportunityCategory,
   type ProfileSourceDTO,
+  type ReadinessAuditDTO,
+  type ShareCardDTO,
   type TimelineBucketDTO,
   type TimelineTickDTO,
+  type UpgradeNudgeDTO,
+  type UsageDTO,
   type WorkspaceGraphCategoryTotalDTO,
   type WorkspaceGraphDTO,
   type WorkspaceGraphEdgeDTO,
@@ -67,12 +75,17 @@ function formatSourceLabel(source: ProfileSourceDTO): string {
       return 'Startup Site';
     case 'portfolio':
       return 'Portfolio';
+    case 'resume':
+      return 'Resume';
     default:
       return source.title || 'Web Source';
   }
 }
 
 function formatSourceSublabel(source: ProfileSourceDTO): string {
+  if (source.kind === 'resume') {
+    return source.title || source.handle || 'Uploaded Resume';
+  }
   if (source.kind === 'github' || source.kind === 'x') {
     return source.handle.startsWith('@') ? source.handle : `@${source.handle}`;
   }
@@ -169,13 +182,26 @@ function scoreEntityToOpportunity(
 
   // Category synergy boosts for startups and open-source projects
   if (entity.node.entityType === 'startup') {
-    if (opp.category === 'startup_credits' || opp.category === 'grant') {
+    if (
+      opp.category === 'startup_credits' ||
+      opp.category === 'grant' ||
+      opp.category === 'dev_perks'
+    ) {
       overlap += 2;
-    } else if (opp.category === 'fellowship' || opp.category === 'hackathon') {
+    } else if (
+      opp.category === 'fellowship' ||
+      opp.category === 'hackathon' ||
+      opp.category === 'travel_grant'
+    ) {
       overlap += 1;
     }
   } else if (entity.node.entityType === 'project') {
-    if (opp.category === 'grant' || opp.category === 'bounty' || opp.category === 'hackathon') {
+    if (
+      opp.category === 'grant' ||
+      opp.category === 'bounty' ||
+      opp.category === 'hackathon' ||
+      opp.category === 'travel_grant'
+    ) {
       overlap += 1.5;
     }
   }
@@ -184,7 +210,10 @@ function scoreEntityToOpportunity(
     return { weight: 0, reason: '' };
   }
 
-  const normalizedWeight = Math.min(1, Math.round((0.45 + Math.min(overlap, 6) * 0.09) * 100) / 100);
+  const normalizedWeight = Math.min(
+    1,
+    Math.round((0.45 + Math.min(overlap, 6) * 0.09) * 100) / 100
+  );
   const entityLabel = entity.node.label;
   let reason: string;
   if (entity.node.entityType === 'startup') {
@@ -213,7 +242,7 @@ export function buildWorkspaceGraph(
   const activeOpps = opportunities.filter((opp) => isOpportunityActive(opp, nowUtc));
   const { totals: totalsByCategory, totalValueUsd } = buildCategoryTotals(activeOpps);
 
-  // 1. Sources column (up to 5)
+  // 1. Sources column (up to 5, including `resume` when uploaded)
   const rawSources: ProfileSourceDTO[] =
     profile?.sources && profile.sources.length > 0
       ? profile.sources.slice(0, MAX_GRAPH_SOURCES)
@@ -241,7 +270,7 @@ export function buildWorkspaceGraph(
     sourceKind: src.kind,
     label: formatSourceLabel(src),
     sublabel: formatSourceSublabel(src),
-    url: src.url,
+    url: src.kind === 'resume' ? undefined : src.url,
     signalCount: src.signalCount,
   }));
 
@@ -285,7 +314,7 @@ export function buildWorkspaceGraph(
         url: st.url ?? undefined,
       },
       sourceUrls: st.sourceUrl ? [st.sourceUrl] : [],
-      preferredSourceKinds: new Set(['startup', 'x', 'linkedin', 'portfolio', 'github']),
+      preferredSourceKinds: new Set(['startup', 'x', 'linkedin', 'portfolio', 'github', 'resume']),
       keywords: kws,
       priority: 100,
     });
@@ -303,7 +332,7 @@ export function buildWorkspaceGraph(
         sublabel: proj,
       },
       sourceUrls: [],
-      preferredSourceKinds: new Set(['github', 'portfolio']),
+      preferredSourceKinds: new Set(['github', 'portfolio', 'resume']),
       keywords: new Set([...tokenize(proj), ...tokenize(shortName.replace(/-/g, ' '))]),
       priority: 85,
     });
@@ -332,7 +361,7 @@ export function buildWorkspaceGraph(
         sublabel: 'Core Stack',
       },
       sourceUrls: [],
-      preferredSourceKinds: new Set(['github', 'portfolio', 'linkedin', 'x']),
+      preferredSourceKinds: new Set(['github', 'resume', 'portfolio', 'linkedin', 'x']),
       keywords: new Set([skill.toLowerCase(), ...tokenize(skill)]),
       priority: 70,
     });
@@ -350,7 +379,7 @@ export function buildWorkspaceGraph(
         sublabel: 'Domain Focus',
       },
       sourceUrls: [],
-      preferredSourceKinds: new Set(['x', 'linkedin', 'portfolio', 'github']),
+      preferredSourceKinds: new Set(['x', 'linkedin', 'resume', 'portfolio', 'github']),
       keywords: new Set([domain.toLowerCase(), ...tokenize(domain)]),
       priority: 60,
     });
@@ -457,7 +486,7 @@ export function buildWorkspaceGraph(
       }
     }
 
-    // Guarantee every source connects to at least 1 entity so no source is orphaned
+    // Guarantee every source connects to at least 1 entity so no source (including Resume) is orphaned
     for (let idx = 0; idx < sourceNodes.length; idx += 1) {
       const src = sourceNodes[idx];
       if ((sourceOutgoingCount.get(src.id) ?? 0) === 0) {
@@ -487,7 +516,6 @@ export function buildWorkspaceGraph(
           addEdge(match.rec.node.id, oppNode.id, match.reason, match.weight);
         }
       } else {
-        // Fallback link to highest-priority entity so every opportunity has provenance
         const fallback = entityRecords[0];
         addEdge(
           fallback.node.id,
@@ -621,6 +649,82 @@ export function buildFundingTimeline(
 }
 
 /**
+ * Deterministically builds the 0-credit Shareable Sidequest Card DTO.
+ */
+export function buildShareCardDTO(
+  profile: BuilderProfileDTO | null,
+  opportunities: OpportunityCardDTO[],
+  readinessAudit: ReadinessAuditDTO,
+  graph: WorkspaceGraphDTO,
+  nowUtc: Date = new Date()
+): ShareCardDTO {
+  const active = opportunities.filter((opp) => isOpportunityActive(opp, nowUtc));
+  const sorted = [...active].sort(
+    (a, b) => b.matchScore - a.matchScore || b.valueUsd - a.valueUsd
+  );
+
+  return {
+    handle: profile?.handle || 'builder',
+    matchedCount: active.length,
+    totalMatchedValueUsd: graph.totalMatchedValueUsd,
+    readinessScore: readinessAudit.readinessScore,
+    topMatchScore: sorted[0]?.matchScore ?? 0,
+    topMatches: sorted.slice(0, 3).map((opp) => ({
+      title: opp.title,
+      organization: opp.organization,
+      category: opp.category,
+      valueDisplay: opp.valueDisplay,
+      valueUsd: opp.valueUsd,
+      matchScore: opp.matchScore,
+    })),
+    categoriesBreakdown: graph.totalsByCategory,
+    attributionLine: 'Mapped with Sidequest · Powered by Context.dev',
+  };
+}
+
+/**
+ * Computes whether to surface the Contextual Upgrade Card (low credits or monitor limit).
+ */
+export function buildUpgradeNudgeDTO(
+  usage: UsageDTO | null,
+  monitors: MonitorDTO[]
+): UpgradeNudgeDTO {
+  const activeMonitors = monitors.filter((m) => m.active).length;
+  const upgradeUrl = usage?.upgradeUrl || CONTEXT_BILLING_URL;
+
+  if (usage && usage.creditsRemaining < LOW_CREDIT_WARNING_THRESHOLD) {
+    return {
+      shouldShow: true,
+      reason: 'low_credits',
+      creditsRemaining: usage.creditsRemaining,
+      activeMonitors,
+      maxMonitors: MAX_MONITORS,
+      upgradeUrl,
+    };
+  }
+
+  if (monitors.length >= MAX_MONITORS) {
+    return {
+      shouldShow: true,
+      reason: 'monitor_limit',
+      creditsRemaining: usage?.creditsRemaining ?? null,
+      activeMonitors,
+      maxMonitors: MAX_MONITORS,
+      upgradeUrl,
+    };
+  }
+
+  return {
+    shouldShow: false,
+    reason: null,
+    creditsRemaining: usage?.creditsRemaining ?? null,
+    activeMonitors,
+    maxMonitors: MAX_MONITORS,
+    upgradeUrl,
+  };
+}
+
+/**
  * Generates contextual follow-up prompt chips for the conversational workspace composer.
  */
 export function buildSuggestedPrompts(
@@ -643,7 +747,7 @@ export function buildSuggestedPrompts(
   if (startupName) {
     prompts.push(`Find cloud and AI credits for ${startupName}`);
   } else {
-    prompts.push('Find GPU and cloud credits for my startup');
+    prompts.push('Find GPU credits and compute perks');
   }
 
   const topOpp = opportunities.find((o) => !o.hidden);

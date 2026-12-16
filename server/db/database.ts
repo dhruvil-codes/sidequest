@@ -3,6 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type {
+  AdminMetricsDTO,
+  ProofPointDTO,
+  ReadinessCheckItemDTO,
+  ResumeAuditDTO,
   WorkspaceChatIntent,
   WorkspaceMessageDTO,
   WorkspaceMessageKind,
@@ -78,6 +82,8 @@ export interface PrepBriefRow {
   id: string;
   opportunity_id: string;
   uid: string;
+  mode: string;
+  upgraded_from_fast: number;
   brief_json: string;
   credits_spent: number;
   generated_at: number;
@@ -105,6 +111,21 @@ export interface WorkspaceMessageRow {
   created_at: number;
 }
 
+export interface ResumeAuditRow {
+  uid: string;
+  file_name: string;
+  extension: string;
+  word_count: number;
+  readiness_score: number;
+  background_line: string | null;
+  extracted_skills_json: string;
+  extracted_highlights_json: string;
+  proof_points_json: string;
+  readiness_checks_json: string;
+  parse_credits_used: number;
+  uploaded_at: number;
+}
+
 export class SidequestDatabase {
   public readonly db: DatabaseSync;
 
@@ -129,6 +150,8 @@ export class SidequestDatabase {
     this.ensureColumn('sessions', 'pending_urls_json', 'TEXT');
     this.ensureColumn('workspace_messages', 'intent', 'TEXT');
     this.ensureColumn('workspace_messages', 'suggested_prompts_json', 'TEXT');
+    this.ensureColumn('prep_briefs', 'mode', "TEXT NOT NULL DEFAULT 'ultra'");
+    this.ensureColumn('prep_briefs', 'upgraded_from_fast', 'INTEGER NOT NULL DEFAULT 0');
   }
 
   private ensureColumn(table: string, column: string, definition: string): void {
@@ -184,6 +207,182 @@ export class SidequestDatabase {
       this.db.exec('ROLLBACK');
       throw err;
     }
+  }
+
+  getResumeAudit(uid: string): ResumeAuditDTO | null {
+    const row = this.db
+      .prepare('SELECT * FROM resume_audits WHERE uid = ?')
+      .get(uid) as ResumeAuditRow | undefined;
+    if (!row) return null;
+
+    return {
+      fileName: row.file_name,
+      extension: row.extension === 'docx' ? 'docx' : 'pdf',
+      uploadedAt: new Date(row.uploaded_at).toISOString(),
+      wordCount: row.word_count,
+      readinessScore: row.readiness_score,
+      backgroundLine: row.background_line,
+      extractedSkills: parseStringArrayJson(row.extracted_skills_json),
+      extractedHighlights: parseStringArrayJson(row.extracted_highlights_json),
+      proofPoints: safeParseArrayJson<ProofPointDTO>(row.proof_points_json),
+      readinessChecks: safeParseArrayJson<ReadinessCheckItemDTO>(row.readiness_checks_json),
+      parseCreditsUsed: row.parse_credits_used,
+    };
+  }
+
+  upsertResumeAudit(
+    uid: string,
+    audit: ResumeAuditDTO,
+    uploadedAtMs: number = Date.now()
+  ): void {
+    this.db
+      .prepare(
+        `INSERT INTO resume_audits (
+           uid, file_name, extension, word_count, readiness_score, background_line,
+           extracted_skills_json, extracted_highlights_json, proof_points_json,
+           readiness_checks_json, parse_credits_used, uploaded_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(uid) DO UPDATE SET
+           file_name = excluded.file_name,
+           extension = excluded.extension,
+           word_count = excluded.word_count,
+           readiness_score = excluded.readiness_score,
+           background_line = excluded.background_line,
+           extracted_skills_json = excluded.extracted_skills_json,
+           extracted_highlights_json = excluded.extracted_highlights_json,
+           proof_points_json = excluded.proof_points_json,
+           readiness_checks_json = excluded.readiness_checks_json,
+           parse_credits_used = excluded.parse_credits_used,
+           uploaded_at = excluded.uploaded_at`
+      )
+      .run(
+        uid,
+        audit.fileName,
+        audit.extension,
+        audit.wordCount,
+        audit.readinessScore,
+        audit.backgroundLine,
+        JSON.stringify(audit.extractedSkills),
+        JSON.stringify(audit.extractedHighlights),
+        JSON.stringify(audit.proofPoints),
+        JSON.stringify(audit.readinessChecks),
+        audit.parseCreditsUsed,
+        uploadedAtMs
+      );
+  }
+
+  recordTelemetryEvent(
+    eventType: string,
+    creditsDelta = 0,
+    createdAtMs: number = Date.now()
+  ): void {
+    this.db
+      .prepare(
+        'INSERT INTO telemetry_events (event_type, credits_delta, created_at) VALUES (?, ?, ?)'
+      )
+      .run(eventType, Math.max(0, Math.round(creditsDelta)), createdAtMs);
+  }
+
+  getAdminMetrics(nowMs: number = Date.now()): AdminMetricsDTO {
+    const sevenDaysAgo = nowMs - 7 * 86_400_000;
+    const thirtyDaysAgo = nowMs - 30 * 86_400_000;
+
+    const countQuery = (sql: string, ...params: Array<string | number>): number => {
+      const row = this.db.prepare(sql).get(...params) as { c?: number } | undefined;
+      return Number(row?.c ?? 0);
+    };
+
+    const totalAccounts = countQuery('SELECT COUNT(*) AS c FROM accounts');
+    const onboardedAccounts = countQuery(
+      'SELECT COUNT(*) AS c FROM accounts WHERE onboarded_at IS NOT NULL'
+    );
+    const active7d = countQuery(
+      'SELECT COUNT(*) AS c FROM accounts WHERE MAX(COALESCE(last_synced_at, 0), updated_at) >= ?',
+      sevenDaysAgo
+    );
+    const active30d = countQuery(
+      'SELECT COUNT(*) AS c FROM accounts WHERE MAX(COALESCE(last_synced_at, 0), updated_at) >= ?',
+      thirtyDaysAgo
+    );
+
+    const totalScans = countQuery(
+      "SELECT COUNT(*) AS c FROM telemetry_events WHERE event_type = 'discovery_scan_run'"
+    );
+    const resumeAuditCount = countQuery('SELECT COUNT(*) AS c FROM resume_audits');
+    const resumeEventCount = countQuery(
+      "SELECT COUNT(*) AS c FROM telemetry_events WHERE event_type = 'resume_parsed'"
+    );
+    const resumesParsed = Math.max(resumeAuditCount, resumeEventCount);
+
+    const fastPreps = countQuery("SELECT COUNT(*) AS c FROM prep_briefs WHERE mode = 'fast'");
+    const ultraPreps = countQuery("SELECT COUNT(*) AS c FROM prep_briefs WHERE mode = 'ultra'");
+    const batchPrepsRun = countQuery(
+      "SELECT COUNT(*) AS c FROM telemetry_events WHERE event_type = 'batch_prep_run'"
+    );
+
+    const monitorRows = this.db
+      .prepare('SELECT monitors_json FROM accounts')
+      .all() as Array<{ monitors_json: string }>;
+    let activeMonitorsTotal = 0;
+    for (const row of monitorRows) {
+      try {
+        const parsed = JSON.parse(row.monitors_json);
+        if (Array.isArray(parsed)) {
+          for (const m of parsed) {
+            if (m && typeof m === 'object' && (m as { active?: boolean }).active !== false) {
+              activeMonitorsTotal += 1;
+            }
+          }
+        }
+      } catch {
+        // Ignore malformed monitor JSON
+      }
+    }
+
+    const msgCredits = countQuery(
+      'SELECT COALESCE(SUM(credits_spent), 0) AS c FROM workspace_messages'
+    );
+    const briefCredits = countQuery(
+      'SELECT COALESCE(SUM(credits_spent), 0) AS c FROM prep_briefs'
+    );
+    const resumeCredits = countQuery(
+      'SELECT COALESCE(SUM(parse_credits_used), 0) AS c FROM resume_audits'
+    );
+    const totalCreditsConsumed = msgCredits + briefCredits + resumeCredits;
+
+    const shareCardsExported = countQuery(
+      "SELECT COUNT(*) AS c FROM telemetry_events WHERE event_type = 'share_card_exported'"
+    );
+    const upgradeCtaShown = countQuery(
+      "SELECT COUNT(*) AS c FROM telemetry_events WHERE event_type = 'upgrade_cta_shown'"
+    );
+    const upgradeCtaClicked = countQuery(
+      "SELECT COUNT(*) AS c FROM telemetry_events WHERE event_type = 'upgrade_cta_clicked'"
+    );
+
+    return {
+      generatedAt: new Date(nowMs).toISOString(),
+      accounts: {
+        total: totalAccounts,
+        onboarded: onboardedAccounts,
+        active7d,
+        active30d,
+      },
+      usage: {
+        totalScans,
+        resumesParsed,
+        fastPreps,
+        ultraPreps,
+        batchPrepsRun,
+        activeMonitorsTotal,
+        totalCreditsConsumed,
+      },
+      conversionSignals: {
+        shareCardsExported,
+        upgradeCtaShown,
+        upgradeCtaClicked,
+      },
+    };
   }
 
   listWorkspaceMessages(uid: string, limit = 100): WorkspaceMessageDTO[] {
@@ -272,6 +471,16 @@ export function parseStringArrayJson(raw: string | null): string[] {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     return parsed.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+  } catch {
+    return [];
+  }
+}
+
+function safeParseArrayJson<T>(raw: string | null): T[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
   } catch {
     return [];
   }
