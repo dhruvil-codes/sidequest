@@ -196,7 +196,8 @@ describe('Auth, PKCE, AES-256-GCM Vault, Mutex & Security Middleware', () => {
       // Verify security headers on /api/me
       const me = await agent.get('/api/me').expect(200);
       expect(me.headers['content-security-policy']).toContain("default-src 'self'");
-      expect(me.headers['referrer-policy']).toBe('no-referrer');
+      expect(me.headers['content-security-policy']).toContain('blob:');
+      expect(me.headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
       expect(me.headers['cache-control']).toContain('no-store');
       expect(me.headers['x-content-type-options']).toBe('nosniff');
       expect(me.headers['x-frame-options']).toBe('DENY');

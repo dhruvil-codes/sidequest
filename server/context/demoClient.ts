@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import {
   buildUsageDTO,
   classifySourceKind,
+  type MonitorCadence,
   type MonitorDTO,
   type OpportunityCategory,
   type PrepBriefSectionsDTO,
@@ -14,6 +15,9 @@ import type {
   AnswersResult,
   BrandRetrieveResult,
   ContextDevClient,
+  CreateMonitorParams,
+  ParseFileParams,
+  ParseFileResult,
   ScrapeParams,
   ScrapeResult,
   ScrapedOpportunityJson,
@@ -30,7 +34,7 @@ interface DemoFixture {
   category: OpportunityCategory;
   valueDisplay: string;
   valueUsd: number;
-  offsetDays: number | null; // null => rolling or undated
+  offsetDays: number | null;
   isRolling: boolean;
   status: string;
   summaryBullets: string[];
@@ -70,10 +74,12 @@ const DEMO_BRANDS: Record<string, { name: string; initials: string; bg: string; 
   'algora.io': { name: 'Algora Bounties', initials: 'AG', bg: '#F3EEFF', fg: '#6D3FD6', accent: '#6D3FD6' },
   'nlnet.nl': { name: 'NLnet Foundation', initials: 'NL', bg: '#EEF5FF', fg: '#1D6FE2', accent: '#1D6FE2' },
   'anthropic.com': { name: 'Anthropic Builders', initials: 'AB', bg: '#F3EEFF', fg: '#6D3FD6', accent: '#6D3FD6' },
+  'github.com': { name: 'GitHub Developer Perks', initials: 'GH', bg: '#F3F4F6', fg: '#111315', accent: '#111315' },
+  'linuxfoundation.org': { name: 'Linux Foundation', initials: 'LF', bg: '#EEF5FF', fg: '#1D6FE2', accent: '#1D6FE2' },
 };
 
 const DEMO_FIXTURES: DemoFixture[] = [
-  // --- 9 Verified Open Opportunities (Total Value = $185,000 exact) ---
+  // --- 11 Verified Open Opportunities spanning ALL 7 inclusive categories (Total = $200,000) ---
   {
     url: 'https://builders.mozilla.org/grants/open-ai-tooling',
     title: 'Mozilla Builders Open AI Tooling Grant',
@@ -192,6 +198,29 @@ const DEMO_FIXTURES: DemoFixture[] = [
     rawText: 'Applications open for independent builders and startups seeking cloud and AI credits.',
   },
   {
+    url: 'https://education.github.com/pack/builder-compute-perks',
+    title: 'GitHub & Open Compute Developer Perks Bundle',
+    organization: 'GitHub Developer Perks',
+    category: 'dev_perks',
+    valueDisplay: '$12,000 compute & dev perks',
+    valueUsd: 12000,
+    offsetDays: null,
+    isRolling: true,
+    status: 'open',
+    summaryBullets: [
+      'Bundled cloud hosting, CI/CD minutes, GPU sandboxes, observability, and domain credits for active builders and maintainers.',
+      'Rolling verification via public GitHub activity or academic status with instant voucher activation.',
+      'Covers edge compute, managed databases, and API inference sandboxes with 0% equity.',
+    ],
+    eligibilityPills: ['Rolling', 'Compute & Dev Perks', 'Global'],
+    locationRequirement: 'Global / Remote eligible',
+    stageRequirement: 'All builder stages welcome',
+    equityTerms: '0% equity — developer tool & compute credits',
+    domains: ['Open Source', 'Developer Tools', 'Web Infrastructure'],
+    skills: ['TypeScript', 'Python', 'Node.js', 'React'],
+    rawText: 'Rolling developer compute perks and cloud tooling credits open worldwide.',
+  },
+  {
     url: 'https://ethglobal.com/events/superhack-online',
     title: 'ETHGlobal Open Protocols Online Hackathon',
     organization: 'ETHGlobal',
@@ -283,6 +312,29 @@ const DEMO_FIXTURES: DemoFixture[] = [
     skills: ['TypeScript', 'Python', 'AI Agents'],
     rawText: 'Open bounty welcoming submissions from independent contributors.',
   },
+  {
+    url: 'https://events.linuxfoundation.org/travel-fund/open-source-builders',
+    title: 'Linux Foundation Open Source Travel Grant',
+    organization: 'Linux Foundation',
+    category: 'travel_grant',
+    valueDisplay: '$3,000 travel stipend',
+    valueUsd: 3000,
+    offsetDays: 20,
+    isRolling: false,
+    status: 'open',
+    summaryBullets: [
+      'Covers airfare, lodging, and conference pass for open-source maintainers, speakers, and early-career contributors.',
+      'Simple 1-page application highlighting public commits, demos, or community talks.',
+      'Reimbursed directly with zero employer sponsorship required.',
+    ],
+    eligibilityPills: ['Travel Stipend', 'Open Source', 'Global'],
+    locationRequirement: 'Global / Remote eligible',
+    stageRequirement: 'All builder stages welcome',
+    equityTerms: '0% equity — non-dilutive conference travel stipend',
+    domains: ['Open Source', 'Web Infrastructure', 'Developer Tools'],
+    skills: ['TypeScript', 'Rust', 'Node.js', 'Python'],
+    rawText: 'Applications open for open-source conference travel grants and stipends.',
+  },
 
   // --- 3 Invalid Candidates (MUST BE DROPPED BY STRICT DEADLINE GATE) ---
   {
@@ -292,7 +344,7 @@ const DEMO_FIXTURES: DemoFixture[] = [
     category: 'grant',
     valueDisplay: '$30,000 grant',
     valueUsd: 30000,
-    offsetDays: -10, // Past UTC date -> MUST FAIL gate
+    offsetDays: -10,
     isRolling: false,
     status: 'open',
     summaryBullets: ['This grant closed 10 days ago and must never appear in the feed.'],
@@ -313,7 +365,7 @@ const DEMO_FIXTURES: DemoFixture[] = [
     valueUsd: 20000,
     offsetDays: 14,
     isRolling: false,
-    status: 'winners_announced', // Closed status -> MUST FAIL gate
+    status: 'winners_announced',
     summaryBullets: ['Winners announced last week.'],
     eligibilityPills: ['Closed'],
     locationRequirement: 'Global',
@@ -331,7 +383,7 @@ const DEMO_FIXTURES: DemoFixture[] = [
     valueDisplay: '$15,000 stipend',
     valueUsd: 15000,
     offsetDays: null,
-    isRolling: false, // Missing both deadlineIso and isRolling -> MUST FAIL gate
+    isRolling: false,
     status: 'open',
     summaryBullets: ['No deadline specified and not marked as rolling.'],
     eligibilityPills: ['Undated'],
@@ -394,6 +446,23 @@ const DEMO_FIXTURES: DemoFixture[] = [
   },
 ];
 
+const DEMO_RESUME_MARKDOWN = `# Maya Chen
+Software Builder & Systems Engineer · B.S. Computer Science, UC Berkeley
+GitHub: https://github.com/maya-chen · Portfolio: https://kitesql.dev
+
+## Experience & Shipped Projects
+- **KiteSQL** (Creator, https://kitesql.dev) — Built a local-first SQLite replication engine in TypeScript and Rust supporting 14,200 weekly active developers and cutting sync latency by 62% (< 18ms p95).
+- **TraceAgent** (Founder, https://traceagent.dev) — Shipped an open-source evaluation harness and trace debugger for web agents with 1,850 GitHub stars and 420+ production benchmark runs per day.
+- **Distributed Systems Research Assistant** — Published open benchmark suite comparing WAL replication strategies across SQLite and PostgreSQL; awarded Best Systems Demo at ACM Undergraduate Research Symposium 2025.
+
+## Technical Skills
+TypeScript, Rust, Python, Node.js, React, SQLite, PostgreSQL, Docker, AI Agents, Distributed Systems, WebAssembly
+
+## Awards & Fellowships
+- Winner, Global Open Infra Hackathon 2025 ($10,000 first prize)
+- NSF Undergraduate Research Fellow — Systems & Developer Tooling
+`;
+
 export class DemoContextDevClient implements ContextDevClient {
   public readonly semaphore: PerUserSemaphore;
   public readonly usageCache: UsageCache;
@@ -401,6 +470,7 @@ export class DemoContextDevClient implements ContextDevClient {
     scrapeCalls: 0,
     searchCalls: 0,
     answersCalls: 0,
+    parseFileCalls: 0,
     brandCalls: 0,
     monitorCalls: 0,
   };
@@ -425,7 +495,6 @@ export class DemoContextDevClient implements ContextDevClient {
   private async runAuthenticated<T>(uid: string, fn: () => Promise<T>): Promise<T> {
     return this.semaphore.run(uid, () =>
       this.tokenManager.executeWithToken(uid, async () => {
-        // Yield briefly so concurrent calls realistically overlap in semaphore tests
         await new Promise((r) => setTimeout(r, 5));
         return fn();
       })
@@ -472,6 +541,10 @@ export class DemoContextDevClient implements ContextDevClient {
         return {
           url: params.url,
           markdown: `# ${fixture.title}\n\n${fixture.rawText}\n\n${fixture.summaryBullets.join('\n')}`,
+          metadata: {
+            title: fixture.title,
+            description: fixture.summaryBullets[0],
+          },
           json,
           ...(params.changes && fixture.changeNote
             ? {
@@ -606,6 +679,7 @@ export class DemoContextDevClient implements ContextDevClient {
       return {
         url: params.url,
         markdown: `# ${json.title || handle}\n\n${json.bio}\n\nSkills: ${(json.skills ?? []).join(', ')}`,
+        metadata: { title: json.title || handle, description: json.bio },
         json,
       };
     });
@@ -650,7 +724,6 @@ export class DemoContextDevClient implements ContextDevClient {
           title: f.title,
           snippet: f.summaryBullets[0],
         }));
-        // Include 1 already-seen URL with tracking params to exercise refresh dedup too
         return [
           ...refreshItems,
           {
@@ -661,14 +734,14 @@ export class DemoContextDevClient implements ContextDevClient {
         ];
       }
 
-      // Initial discovery returns 13 URLs: 12 unique (9 valid + 3 invalid) + 1 UTM duplicate -> 12 after dedup
+      // Initial discovery returns all 14 non-refresh fixtures (11 valid incl. dev_perks & travel_grant + 3 invalid)
+      // plus 1 UTM duplicate to exercise pre-scrape canonicalization & dedup.
       const initialFixtures = DEMO_FIXTURES.filter((f) => !f.refreshOnly);
       const results: SearchResultItem[] = initialFixtures.map((f) => ({
         url: f.url,
         title: f.title,
         snippet: f.summaryBullets[0],
       }));
-      // Inject 1 duplicate with UTM + trailing slash to prove pre-scrape dedup works
       results.splice(2, 0, {
         url: `${DEMO_FIXTURES[0].url}/?utm_source=hackernews&ref=frontpage`,
         title: `${DEMO_FIXTURES[0].title} (Duplicate Link)`,
@@ -683,15 +756,18 @@ export class DemoContextDevClient implements ContextDevClient {
     return this.runAuthenticated(uid, async () => {
       this.counters.answersCalls += 1;
 
-      if (params.mode === 'fast') {
+      const jsonExample = params.jsonFormatExample ?? params.jsonFormat;
+      const isPrepBrief = Boolean(jsonExample && 'fitAnalysis' in jsonExample);
+
+      if (!isPrepBrief && params.mode === 'fast') {
         return {
           answer: 'Eligible for independent global builders shipping open-source software.',
           structured: { eligible: true, reason: 'Open worldwide to independent builders.' },
-          sources: params.urls ?? [],
+          sources: params.sources ?? params.urls ?? [],
         };
       }
 
-      const targetUrl = params.urls?.[0] ?? '';
+      const targetUrl = (params.sources ?? params.urls)?.[0] ?? '';
       const cleanUrl = targetUrl.split('?')[0].replace(/\/+$/, '');
       const fixture = this.fixtureByUrl.get(cleanUrl);
       const account = this.database.getAccount(uid);
@@ -709,14 +785,20 @@ export class DemoContextDevClient implements ContextDevClient {
       const title = fixture?.title || 'this open opportunity';
       const org = fixture?.organization || 'the review committee';
       const value = fixture?.valueDisplay || 'the funding award';
+      const isUltra = params.mode === 'ultra';
 
       const structured: PrepBriefSectionsDTO = {
         fitAnalysis: {
-          verdict: `Strong fit for ${title}: your public track record in ${topSkills.join(', ')} directly matches ${org}'s preference for working code over slide decks.`,
+          verdict: isUltra
+            ? `Deep Research verdict for ${title}: cross-referencing ${org}'s past funded recipients and rubric shows a strong fit with your shipped work in ${topSkills.join(', ')}.`
+            : `Strong fit for ${title}: your public track record in ${topSkills.join(', ')} directly matches ${org}'s preference for working code over slide decks.`,
           strengths: [
             `Active public implementation (${topProject}) demonstrates shipped execution in ${topSkills[0]}.`,
             `Lean independent scope aligns cleanly with ${value} and fast milestone delivery.`,
             `Stack overlap across ${topSkills.join(' + ')} reduces technical ramp-up risk for reviewers.`,
+            ...(isUltra
+              ? [`Rubric cross-check: ${org} prioritizes reproducible demos and clear open-source adoption paths.`]
+              : []),
           ],
           gapsToAddress: [
             'Quantify weekly active users, benchmark latency, or adoption metrics in the opening paragraph.',
@@ -730,8 +812,9 @@ export class DemoContextDevClient implements ContextDevClient {
             'Highlight concrete milestone deliverables mapped to Weeks 1–4 and Weeks 5–8.',
             `Tie your architecture choices directly to ${org}'s stated ecosystem priorities.`,
           ],
-          differentiator:
-            'Ship-first credibility: reviewers evaluate dozens of abstract proposals, so opening with live benchmarks and a clear distribution plan immediately separates your application.',
+          differentiator: isUltra
+            ? 'Verified against recent cohort patterns: lead with concrete latency/usage proof points and an explicit 6-week adoption distribution plan.'
+            : 'Ship-first credibility: reviewers evaluate dozens of abstract proposals, so opening with live benchmarks and a clear distribution plan immediately separates your application.',
         },
         applicationOutline: [
           {
@@ -765,12 +848,23 @@ export class DemoContextDevClient implements ContextDevClient {
       return {
         answer: JSON.stringify(structured),
         structured,
-        sources: params.urls ?? [],
+        sources: params.sources ?? params.urls ?? [],
+        partial: false,
       };
     });
   }
 
-  async brandRetrieve(uid: string, domain: string): Promise<BrandRetrieveResult> {
+  async parseFile(uid: string, _params: ParseFileParams): Promise<ParseFileResult> {
+    return this.runAuthenticated(uid, async () => {
+      this.counters.parseFileCalls += 1;
+      return {
+        markdown: DEMO_RESUME_MARKDOWN,
+        creditsUsed: 0,
+      };
+    });
+  }
+
+  async brandRetrieve(uid: string, domain: string): Promise<BrandRetrieveResult | null> {
     return this.runAuthenticated(uid, async () => {
       this.counters.brandCalls += 1;
       const apex = domain.replace(/^www\./, '').toLowerCase();
@@ -823,20 +917,22 @@ export class DemoContextDevClient implements ContextDevClient {
     });
   }
 
-  async createMonitor(
-    uid: string,
-    params: { label: string; target: string; kind: 'default' | 'custom' }
-  ): Promise<MonitorDTO> {
+  async createMonitor(uid: string, params: CreateMonitorParams): Promise<MonitorDTO> {
     return this.runAuthenticated(uid, async () => {
       this.counters.monitorCalls += 1;
       const monitors = this.readStoredMonitors(uid);
+      const monitorType: 'search' | 'page' =
+        params.type ?? (params.target.startsWith('https://') ? 'page' : 'search');
+      const schedule: MonitorCadence =
+        params.schedule ?? (monitorType === 'page' ? 'weekly' : 'every_3_days');
       const created: MonitorDTO = {
         id: `mon_${crypto.randomBytes(6).toString('hex')}`,
         label: params.label,
         target: params.target,
         kind: params.kind,
+        monitorType,
         active: true,
-        schedule: 'daily',
+        schedule,
         lastRunAt: new Date().toISOString(),
         changesCount: params.kind === 'default' ? 1 : 0,
       };

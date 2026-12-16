@@ -1,13 +1,20 @@
-import { useRef } from 'react';
-import type { OpportunityCardDTO } from '../../../shared/types';
+import { useRef, useState } from 'react';
+import {
+  FAST_PREP_CREDIT_COST,
+  type BatchPrepResponseDTO,
+  type OpportunityCardDTO,
+} from '../../../shared/types';
 import {
   Bookmark,
   CheckCircle,
+  Flash,
   Icon,
   Launch,
   MagicWand,
+  Notification,
   ViewOff,
 } from '@/components/quartz/icon';
+import { Alert, AlertDescription, AlertTitle } from '@/components/quartz/ui/alert';
 import { Badge } from '@/components/quartz/ui/badge';
 import { Button } from '@/components/quartz/ui/button';
 import {
@@ -51,6 +58,11 @@ export interface OpportunityGridProps {
   activeFilters: ActiveFilterBadge[];
   onClearAllFilters: () => void;
   selectedOpportunityId: string | null;
+  isWatched?: (opp: OpportunityCardDTO) => boolean;
+  watchingOppId?: string | null;
+  onWatchOpportunity?: (opp: OpportunityCardDTO) => Promise<void>;
+  batchPrepping?: boolean;
+  onBatchPrepTop3?: (opportunityIds: string[]) => Promise<BatchPrepResponseDTO | null>;
   onSelectOpportunity: (opp: OpportunityCardDTO) => void;
   onToggleSave: (opp: OpportunityCardDTO) => Promise<void>;
   onToggleApplied: (opp: OpportunityCardDTO) => Promise<void>;
@@ -63,6 +75,9 @@ interface OpportunityGridCardProps {
   index: number;
   generationKey: string;
   selected: boolean;
+  watched: boolean;
+  watching: boolean;
+  onWatch?: () => void;
   onSelect: () => void;
   onToggleSave: () => void;
   onToggleApplied: () => void;
@@ -75,6 +90,9 @@ function OpportunityGridCard({
   index,
   generationKey,
   selected,
+  watched,
+  watching,
+  onWatch,
   onSelect,
   onToggleSave,
   onToggleApplied,
@@ -186,8 +204,22 @@ function OpportunityGridCard({
               data-testid={`card-prep-${opp.id}`}
             >
               <Icon icon={MagicWand} size={12} />
-              <span>Prep in chat</span>
+              <span>{opp.hasPrepBrief ? 'Open prep' : `Fast Prep (${FAST_PREP_CREDIT_COST} cr)`}</span>
             </Button>
+            {onWatch && (
+              <Button
+                variant={watched ? 'secondary' : 'ghost'}
+                size="sm"
+                pressed={watched}
+                pending={watching}
+                pendingLabel="Watching..."
+                onClick={onWatch}
+                data-testid={`card-watch-${opp.id}`}
+              >
+                <Icon icon={Notification} size={12} />
+                <span>{watched ? 'Watching' : 'Watch portal'}</span>
+              </Button>
+            )}
           </div>
 
           <div className="flex items-center gap-1">
@@ -238,12 +270,34 @@ export function OpportunityGrid({
   activeFilters,
   onClearAllFilters,
   selectedOpportunityId,
+  isWatched,
+  watchingOppId,
+  onWatchOpportunity,
+  batchPrepping = false,
+  onBatchPrepTop3,
   onSelectOpportunity,
   onToggleSave,
   onToggleApplied,
   onHide,
   onPrepInChat,
 }: OpportunityGridProps) {
+  const [confirmBatchOpen, setConfirmBatchOpen] = useState(false);
+  const [batchSummary, setBatchSummary] = useState<BatchPrepResponseDTO | null>(null);
+
+  const top3Targets = opportunities.slice(0, 3);
+  const unpreppedCount = top3Targets.filter((o) => !o.hasPrepBrief).length;
+  const cachedCount = top3Targets.length - unpreppedCount;
+  const estimatedBatchCost = unpreppedCount * FAST_PREP_CREDIT_COST;
+
+  const handleConfirmBatchPrep = async () => {
+    if (!onBatchPrepTop3 || top3Targets.length === 0) return;
+    const res = await onBatchPrepTop3(top3Targets.map((o) => o.id));
+    setConfirmBatchOpen(false);
+    if (res) {
+      setBatchSummary(res);
+    }
+  };
+
   return (
     <section className="space-y-4" data-testid="opportunity-grid-section">
       {/* Toolbar */}
@@ -257,20 +311,137 @@ export function OpportunityGrid({
           </span>
         </div>
 
-        <SegmentedControl
-          size="xs"
-          value={sort}
-          onValueChange={(next) => {
-            if (next === 'best_match' || next === 'closing_soon') {
-              onSortChange(next);
-            }
-          }}
-          data-testid="opportunity-sort-control"
-        >
-          <SegmentedControlItem value="best_match">Best match</SegmentedControlItem>
-          <SegmentedControlItem value="closing_soon">Closing soon</SegmentedControlItem>
-        </SegmentedControl>
+        <div className="flex flex-wrap items-center gap-2">
+          {onBatchPrepTop3 && top3Targets.length > 0 && (
+            <Button
+              variant="secondary"
+              size="sm"
+              pending={batchPrepping}
+              pendingLabel="Prepping top 3..."
+              onClick={() => {
+                setBatchSummary(null);
+                setConfirmBatchOpen((prev) => !prev);
+              }}
+              data-testid="batch-prep-top3-btn"
+            >
+              <Icon icon={Flash} size={12} />
+              <span>
+                Prep Top {top3Targets.length} (
+                {estimatedBatchCost > 0 ? `${estimatedBatchCost} cr` : '0 cr cached'})
+              </span>
+            </Button>
+          )}
+
+          <SegmentedControl
+            size="xs"
+            value={sort}
+            onValueChange={(next) => {
+              if (next === 'best_match' || next === 'closing_soon') {
+                onSortChange(next);
+              }
+            }}
+            data-testid="opportunity-sort-control"
+          >
+            <SegmentedControlItem value="best_match">Best match</SegmentedControlItem>
+            <SegmentedControlItem value="closing_soon">Closing soon</SegmentedControlItem>
+          </SegmentedControl>
+        </div>
       </div>
+
+      {/* Inline Batch Prep Confirmation Strip */}
+      {confirmBatchOpen && top3Targets.length > 0 && (
+        <div
+          className="frame rounded-frame bg-well p-4 space-y-3"
+          data-testid="batch-prep-confirm-panel"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="space-y-1">
+              <h3 className="type-label text-text-1">
+                Confirm Fast Prep for Top {top3Targets.length} matches
+              </h3>
+              <p className="type-body-sm text-text-2">
+                {estimatedBatchCost > 0
+                  ? `Generates Fast Prep Briefs sequentially for ${unpreppedCount} unprepped call${unpreppedCount === 1 ? '' : 's'} using ${estimatedBatchCost} Context.dev credits${cachedCount > 0 ? ` (${cachedCount} already cached at 0 cr)` : ''}.`
+                  : `All ${top3Targets.length} top matches already have saved briefs (0 credits).`}
+              </p>
+            </div>
+            <Badge variant="outline" size="sm">
+              <span className="data">{estimatedBatchCost} credits</span>
+            </Badge>
+          </div>
+
+          <ul className="space-y-1 type-body-sm text-text-2">
+            {top3Targets.map((item) => (
+              <li key={item.id} className="flex items-center justify-between gap-2">
+                <span className="truncate">
+                  {item.title} ({item.organization})
+                </span>
+                <span className="type-label-sm text-text-3 shrink-0 data">
+                  {item.hasPrepBrief ? '0 cr (cached)' : `${FAST_PREP_CREDIT_COST} cr`}
+                </span>
+              </li>
+            ))}
+          </ul>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="primary"
+              size="sm"
+              pending={batchPrepping}
+              pendingLabel="Running Fast Prep..."
+              onClick={() => {
+                void handleConfirmBatchPrep();
+              }}
+              data-testid="confirm-batch-prep-btn"
+            >
+              <Icon icon={MagicWand} size={12} />
+              <span>Run Fast Prep ({estimatedBatchCost} cr)</span>
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={batchPrepping}
+              onClick={() => setConfirmBatchOpen(false)}
+            >
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Batch Prep Result Summary */}
+      {batchSummary && (
+        <Alert
+          size="sm"
+          status={
+            batchSummary.results.some((r) => r.status === 'insufficient_credits' || r.status === 'failed')
+              ? 'warn'
+              : undefined
+          }
+          onDismiss={() => setBatchSummary(null)}
+          data-testid="batch-prep-result-banner"
+        >
+          <AlertTitle>
+            Batch Fast Prep complete ({batchSummary.totalCreditsSpent} credits spent)
+          </AlertTitle>
+          <AlertDescription>
+            <ul className="mt-1 space-y-0.5">
+              {batchSummary.results.map((item) => (
+                <li key={item.opportunityId}>
+                  {item.title}:{' '}
+                  {item.status === 'generated'
+                    ? `Fast Prep ready (${item.creditsSpent} cr)`
+                    : item.status === 'already_prepped'
+                      ? 'Already saved (0 cr skipped)'
+                      : item.status === 'insufficient_credits'
+                        ? 'Skipped (insufficient credits)'
+                        : item.error || 'Failed'}
+                </li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
 
       {/* Active filter chips */}
       {activeFilters.length > 0 && (
@@ -320,6 +491,15 @@ export function OpportunityGrid({
               index={idx}
               generationKey={generationKey}
               selected={selectedOpportunityId === opp.id}
+              watched={Boolean(isWatched?.(opp))}
+              watching={watchingOppId === opp.id}
+              onWatch={
+                onWatchOpportunity
+                  ? () => {
+                      void onWatchOpportunity(opp);
+                    }
+                  : undefined
+              }
               onSelect={() => onSelectOpportunity(opp)}
               onToggleSave={() => {
                 void onToggleSave(opp);

@@ -17,6 +17,8 @@ import { SidequestDatabase } from './db/database.js';
 import { BrandService } from './domain/brandService.js';
 import { DiscoveryService } from './domain/discoveryService.js';
 import { PrepService } from './domain/prepService.js';
+import { ResumeService } from './domain/resumeService.js';
+import { createAdminRouter } from './routes/admin.js';
 import { createDemoRouter } from './routes/demo.js';
 import { createMeRouter } from './routes/me.js';
 import { createOpportunitiesRouter } from './routes/opportunities.js';
@@ -49,6 +51,7 @@ export interface SidequestAppContext {
   brandService: BrandService;
   discoveryService: DiscoveryService;
   prepService: PrepService;
+  resumeService: ResumeService;
 }
 
 export function createApp(options: CreateAppOptions = {}): SidequestAppContext {
@@ -66,7 +69,11 @@ export function createApp(options: CreateAppOptions = {}): SidequestAppContext {
       ? new DemoContextDevClient(database, tokenManager)
       : new LiveContextDevClient(config, tokenManager));
 
-  const brandService = new BrandService(database, contextClient);
+  const brandService = new BrandService(
+    database,
+    contextClient,
+    config.contextLogoClientId
+  );
   const discoveryService = new DiscoveryService(
     config,
     database,
@@ -74,6 +81,7 @@ export function createApp(options: CreateAppOptions = {}): SidequestAppContext {
     brandService
   );
   const prepService = new PrepService(config, database, contextClient);
+  const resumeService = new ResumeService(config, database, contextClient);
 
   const app = express();
   app.disable('x-powered-by');
@@ -82,6 +90,9 @@ export function createApp(options: CreateAppOptions = {}): SidequestAppContext {
   // Global security headers on all routes
   app.use(securityHeadersMiddleware);
   app.use(cookieParser());
+
+  // Route-scoped 8 MiB JSON body parser for 5 MiB base64 PDF/DOCX resume uploads MUST precede global 256 KB limit
+  app.use('/api/workspace/resume', express.json({ limit: '8mb' }));
   app.use(express.json({ limit: '256kb' }));
 
   // No-store caching on all dynamic/authenticated endpoints
@@ -139,8 +150,11 @@ export function createApp(options: CreateAppOptions = {}): SidequestAppContext {
       contextClient,
       discoveryService,
       prepService,
+      resumeService,
+      brandService,
     })
   );
+  app.use(createAdminRouter({ config, database }));
 
   // Demo-only routes mounted STRICTLY when DEMO_MODE=true
   if (config.demoMode) {
@@ -187,5 +201,6 @@ export function createApp(options: CreateAppOptions = {}): SidequestAppContext {
     brandService,
     discoveryService,
     prepService,
+    resumeService,
   };
 }

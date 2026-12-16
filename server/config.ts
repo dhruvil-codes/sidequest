@@ -17,6 +17,9 @@ export interface AppConfig {
   contextRevokeUrl: string;
   contextApiBaseUrl: string;
   contextScopes: string;
+  contextLogoClientId: string;
+  adminSecret: string;
+  contextAffiliateUrl: string;
 }
 
 export const CONTEXT_AUTHORIZE_URL = 'https://www.context.dev/oauth2/authorize';
@@ -117,5 +120,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, skipDotEnv = fa
     contextRevokeUrl: CONTEXT_REVOKE_URL,
     contextApiBaseUrl: CONTEXT_API_BASE_URL,
     contextScopes: CONTEXT_SCOPES,
+    contextLogoClientId: (env.CONTEXT_LOGO_CLIENT_ID || '').trim(),
+    adminSecret: (env.ADMIN_SECRET || '').trim(),
+    contextAffiliateUrl: (env.CONTEXT_AFFILIATE_URL || '').trim(),
   };
 }

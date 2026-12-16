@@ -6,8 +6,11 @@ import {
   CheckCircle,
   Checkmark,
   Copy,
+  Flash,
   Icon,
   Launch,
+  MagicWand,
+  Notification,
   Renew,
   Warning,
 } from '@/components/quartz/icon';
@@ -54,20 +57,24 @@ import { Status } from '@/components/quartz/ui/status';
 import { toast } from '@/components/quartz/ui/toast';
 import {
   APPLICATION_STATUSES,
-  DEEP_PREP_CREDIT_COST,
+  FAST_PREP_CREDIT_COST,
   formatPrepBriefMarkdown,
+  ULTRA_PREP_CREDIT_COST,
   type ApplicationStatus,
   type OpportunityDetailDTO,
   type PrepBriefDTO,
+  type PrepBriefMode,
 } from '../../../shared/types';
 import { AppNavbar } from '../components/AppNavbar';
 import { OrgLogoBadge } from '../components/OrgLogoBadge';
+import { UpgradeContextCard } from '../components/UpgradeContextCard';
 import { useSession } from '../context/SessionContext';
 import {
   ApiClientError,
   fetchOpportunityDetail,
-  generatePrepBrief,
+  prepOpportunity,
   updateOpportunity,
+  watchOpportunity,
 } from '../lib/api';
 import { CATEGORY_KIND } from '../lib/categoryKind';
 import {
@@ -104,6 +111,9 @@ export function OpportunityDetailPage() {
   const [generating, setGenerating] = useState(false);
   const [genStepIdx, setGenStepIdx] = useState(0);
   const [prepError, setPrepError] = useState<string | null>(null);
+  const [watching, setWatching] = useState(false);
+  const [isWatched, setIsWatched] = useState(false);
+  const [upgradeReason, setUpgradeReason] = useState<'usage_exceeded' | 'monitor_limit' | null>(null);
   const [copied, setCopied] = useState(false);
   const [checkedItems, setCheckedItems] = useState<Record<number, boolean>>({});
 
@@ -207,9 +217,36 @@ export function OpportunityDetailPage() {
     }
   };
 
-  const handleGenerateBrief = async (regenerate = false) => {
+  const handleWatchPortal = async () => {
+    if (!opportunity || watching) return;
+    setWatching(true);
+    setUpgradeReason(null);
+    try {
+      const res = await watchOpportunity(opportunity.id, { schedule: 'weekly' });
+      setIsWatched(true);
+      toast.success(
+        res.alreadyWatching
+          ? `Already watching ${opportunity.title}`
+          : `Watching ${opportunity.title} weekly (1 cr/run)`
+      );
+    } catch (err) {
+      if (
+        err instanceof ApiClientError &&
+        (err.status === 409 || err.code === 'MONITOR_LIMIT_REACHED')
+      ) {
+        setUpgradeReason('monitor_limit');
+      } else {
+        toast.fail(err instanceof ApiClientError ? err.message : 'Could not watch this portal.');
+      }
+    } finally {
+      setWatching(false);
+    }
+  };
+
+  const handleGenerateBrief = async (mode: PrepBriefMode = 'fast', regenerate = false) => {
     if (!opportunity || generating) return;
     setPrepError(null);
+    setUpgradeReason(null);
     setGenerating(true);
     setGenStepIdx(0);
 
@@ -218,22 +255,25 @@ export function OpportunityDetailPage() {
     }, 600);
 
     try {
-      const res = await generatePrepBrief(opportunity.id, { regenerate });
+      const res = await prepOpportunity(opportunity.id, { mode, regenerate });
       setPrepBrief(res.prepBrief);
       setUsage(res.usage);
       setOpportunity((prev) => (prev ? { ...prev, hasPrepBrief: true } : prev));
       setCheckedItems({});
-      toast.success(
-        regenerate ? 'Deep Prep Brief regenerated' : 'Deep Prep Brief ready and saved'
-      );
+      const label = mode === 'ultra' ? 'Ultra Deep Research Brief' : 'Fast Prep Brief';
+      toast.success(regenerate ? `${label} updated` : `${label} ready and saved`);
     } catch (err) {
-      if (err instanceof ApiClientError && err.needsReconnect) {
-        markNeedsReconnect();
+      if (err instanceof ApiClientError) {
+        if (err.needsReconnect) markNeedsReconnect();
+        if (err.status === 402 || err.code === 'USAGE_EXCEEDED') {
+          setUpgradeReason('usage_exceeded');
+          return;
+        }
       }
       setPrepError(
         err instanceof Error
           ? err.message
-          : 'Could not generate your Deep Prep Brief right now. Please try again.'
+          : 'Could not generate your Prep Brief right now. Please try again.'
       );
     } finally {
       if (stepIntervalRef.current !== null) {
@@ -271,8 +311,9 @@ export function OpportunityDetailPage() {
     }
   };
 
+  const canRunFastPrep = usage ? usage.canRunFastPrep : true;
   const canRunDeepPrep = usage ? usage.canRunDeepPrep : true;
-  const lowForDeepPrep = Boolean(usage && !usage.canRunDeepPrep);
+  const lowForFastPrep = Boolean(usage && !usage.canRunFastPrep);
   const deadline = opportunity ? formatDeadlineSummary(opportunity) : null;
 
   return (
@@ -417,6 +458,18 @@ export function OpportunityDetailPage() {
                       <span>{opportunity.saved ? 'Saved' : 'Save'}</span>
                     </Button>
 
+                    <Button
+                      variant="secondary"
+                      pressed={isWatched}
+                      pending={watching}
+                      pendingLabel="Watching..."
+                      onClick={() => void handleWatchPortal()}
+                      data-testid="detail-watch-portal-btn"
+                    >
+                      <Icon icon={Notification} size={16} />
+                      <span>{isWatched ? 'Watching' : 'Watch portal'}</span>
+                    </Button>
+
                     {!opportunity.applied ? (
                       <Button
                         variant="secondary"
@@ -558,21 +611,23 @@ export function OpportunityDetailPage() {
                   <>
                     <PanelHeader>
                       <PanelTitle>
-                        <h2 className="type-label text-text-1">Deep Prep Brief</h2>
+                        <h2 className="type-label text-text-1">Fast Prep Brief</h2>
                       </PanelTitle>
-                      <PanelMeta>~{DEEP_PREP_CREDIT_COST} credits</PanelMeta>
+                      <PanelMeta>{FAST_PREP_CREDIT_COST} credits</PanelMeta>
                     </PanelHeader>
 
                     <PanelBody className="gap-4 p-4">
                       <p className="type-body-sm text-text-2">
-                        Let Sidequest research past winners, judging criteria, and draft a tailored
-                        pitch angle using your GitHub projects.
+                        Generate an instant Fast Prep Brief ({FAST_PREP_CREDIT_COST} cr) or run
+                        Ultra Deep Research ({ULTRA_PREP_CREDIT_COST} cr) for full rubric and past
+                        winner analysis.
                       </p>
 
                       <div className="space-y-1 border-y border-hair py-3 type-body-sm data">
-                        <p className="type-label text-text-1">
-                          Uses ~{DEEP_PREP_CREDIT_COST} Context.dev credits (deep research)
-                        </p>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 type-label text-text-1">
+                          <span>Fast Prep: {FAST_PREP_CREDIT_COST} cr</span>
+                          <span>Ultra Deep Research: {ULTRA_PREP_CREDIT_COST} cr</span>
+                        </div>
                         {usage && (
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-text-2">
                             <span>
@@ -603,41 +658,40 @@ export function OpportunityDetailPage() {
                         </Alert>
                       )}
 
-                      {lowForDeepPrep && usage && (
-                        <Alert status="warn" size="sm" data-testid="low-credit-guard">
-                          <AlertTitle>Not enough credits for deep research</AlertTitle>
-                          <AlertDescription>
-                            <p className="data">
-                              Deep Prep Brief requires at least {DEEP_PREP_CREDIT_COST} credits (you
-                              have {usage.creditsRemaining.toLocaleString('en-US')} left).
-                            </p>
-                            {isSafeExternalHttpsUrl(usage.upgradeUrl) && (
-                              <p className="mt-2">
-                                <a
-                                  href={usage.upgradeUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                >
-                                  Upgrade your workspace on Context.dev
-                                </a>
-                              </p>
-                            )}
-                          </AlertDescription>
-                        </Alert>
+                      {(lowForFastPrep || upgradeReason) && (
+                        <UpgradeContextCard
+                          reason={upgradeReason ?? 'usage_exceeded'}
+                          usage={usage}
+                          requiredCredits={
+                            upgradeReason === 'monitor_limit' ? undefined : FAST_PREP_CREDIT_COST
+                          }
+                        />
                       )}
                     </PanelBody>
 
-                    <PanelFooter>
+                    <PanelFooter className="flex-col gap-2">
                       <Button
                         variant="primary"
                         size="lg"
                         arrow
-                        disabled={!canRunDeepPrep || Boolean(account?.needsReconnect)}
-                        onClick={() => void handleGenerateBrief(false)}
+                        disabled={!canRunFastPrep || Boolean(account?.needsReconnect)}
+                        onClick={() => void handleGenerateBrief('fast', false)}
                         data-testid="generate-prep-btn"
                         className="w-full"
                       >
-                        Generate Deep Prep Brief
+                        <Icon icon={Flash} size={16} />
+                        <span>Generate Fast Prep Brief ({FAST_PREP_CREDIT_COST} cr)</span>
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={!canRunDeepPrep || Boolean(account?.needsReconnect)}
+                        onClick={() => void handleGenerateBrief('ultra', false)}
+                        data-testid="generate-ultra-prep-btn"
+                        className="w-full"
+                      >
+                        <Icon icon={MagicWand} size={12} />
+                        <span>Ultra Deep Research ({ULTRA_PREP_CREDIT_COST} cr)</span>
                       </Button>
                     </PanelFooter>
                   </>
@@ -645,7 +699,11 @@ export function OpportunityDetailPage() {
                   <>
                     <PanelHeader className="h-auto flex-wrap gap-y-2 py-2.5">
                       <PanelTitle>
-                        <h2 className="type-label text-text-1">Deep Prep Brief</h2>
+                        <h2 className="type-label text-text-1">
+                          {prepBrief.mode === 'ultra'
+                            ? 'Ultra Deep Research Brief'
+                            : 'Fast Prep Brief'}
+                        </h2>
                       </PanelTitle>
                       <PanelAction>
                         <Button
@@ -657,16 +715,23 @@ export function OpportunityDetailPage() {
                           <Icon icon={copied ? Checkmark : Copy} size={16} />
                           <span>{copied ? 'Copied' : 'Copy full brief'}</span>
                         </Button>
+                        {prepBrief.mode === 'fast' && (
+                          <Button
+                            variant="secondary"
+                            size="xs"
+                            disabled={!canRunDeepPrep || Boolean(account?.needsReconnect)}
+                            onClick={() => void handleGenerateBrief('ultra', true)}
+                            data-testid={`upgrade-prep-ultra-${opportunity.id}`}
+                          >
+                            <Icon icon={MagicWand} size={12} />
+                            <span>Upgrade to Ultra ({ULTRA_PREP_CREDIT_COST} cr)</span>
+                          </Button>
+                        )}
                         <Button
                           variant="ghost"
                           size="xs"
-                          disabled={!canRunDeepPrep || Boolean(account?.needsReconnect)}
-                          title={
-                            canRunDeepPrep
-                              ? `Regenerate brief (~${DEEP_PREP_CREDIT_COST} credits)`
-                              : `Requires at least ${DEEP_PREP_CREDIT_COST} credits`
-                          }
-                          onClick={() => void handleGenerateBrief(true)}
+                          disabled={!canRunFastPrep || Boolean(account?.needsReconnect)}
+                          onClick={() => void handleGenerateBrief(prepBrief.mode, true)}
                         >
                           <Icon icon={Renew} size={16} />
                           <span>Regenerate</span>

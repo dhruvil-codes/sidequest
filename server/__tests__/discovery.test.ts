@@ -96,28 +96,27 @@ describe('Discovery Engine, URL Dedup, Caps, Brand Cache, Concurrency & Settings
         .expect(200);
 
       expect(scanRes.body.scan.status).toBe('completed');
-      expect(scanRes.body.scan.resultCount).toBe(9);
-      expect(scanRes.body.scan.filteredExpiredCount).toBe(3);
-
-      // 1 profile scrape + 12 unique candidate scrapes (13 returned minus 1 UTM dup = 12)
-      expect(demoClient.counters.scrapeCalls).toBe(13);
+      // 2-stage v2A discovery: 1 profile scrape (1 cr) + 4 search queries (4 cr) + Top 6 Stage-2 scrapes (30 cr) = 35 cr (<= 45 cr)
+      expect(scanRes.body.scan.resultCount).toBe(6);
+      expect(demoClient.counters.scrapeCalls).toBe(7);
+      expect(demoClient.counters.searchCalls).toBe(4);
       expect(demoClient.semaphore.getMaxObserved((await agent.get('/api/me')).body.account.uid)).toBeLessThanOrEqual(2);
 
-      // Verify zero expired/closed/undated listings in feed
+      // Verify zero expired/closed/undated listings in feed and credit budget <= 45 cr
       const feedRes = await agent.get('/api/opportunities?tab=for_you').expect(200);
-      expect(feedRes.body.items.length).toBe(9);
-      expect(feedRes.body.totalMatchedValueUsd).toBe(185000);
+      expect(feedRes.body.items.length).toBe(6);
+      expect(feedRes.body.totalMatchedValueUsd).toBeGreaterThan(0);
+      expect(850 - feedRes.body.usage.creditsRemaining).toBeLessThanOrEqual(45);
       const titles: string[] = feedRes.body.items.map((i: { title: string }) => i.title);
       expect(titles.some((t) => t.includes('Expired') || t.includes('Closed') || t.includes('Undated'))).toBe(
         false
       );
 
-      // Verify global 30-day brand_cache hits SQLite with 0 extra brandRetrieve calls
-      const brandCallsBefore = demoClient.counters.brandCalls;
+      // Verify global 30-day brand_cache never calls 10-credit POST /v1/brand during discovery
       const uid = (await agent.get('/api/me')).body.account.uid;
       const cachedBrand = await ctx.brandService.resolveBrand(uid, 'builders.mozilla.org');
-      expect(cachedBrand.logoUrl).toContain('data:image/svg+xml;base64,');
-      expect(demoClient.counters.brandCalls).toBe(brandCallsBefore);
+      expect(cachedBrand.logoSource).toBe('monogram');
+      expect(demoClient.counters.brandCalls).toBe(0);
 
       // Save 2 items and verify Saved tab defaults to soonest deadline first
       const itemA = feedRes.body.items[0];
@@ -155,7 +154,7 @@ describe('Discovery Engine, URL Dedup, Caps, Brand Cache, Concurrency & Settings
 
       // Check updated item has changeSummary
       const feedAfter = await agent.get('/api/opportunities?tab=for_you').expect(200);
-      expect(feedAfter.body.items.length).toBe(11);
+      expect(feedAfter.body.items.length).toBe(8);
       const updatedItem = feedAfter.body.items.find((i: { hasUpdate: boolean }) => i.hasUpdate);
       expect(updatedItem).toBeTruthy();
       expect(updatedItem.changeSummary).toContain('Deadline extended');
@@ -225,7 +224,8 @@ describe('Discovery Engine, URL Dedup, Caps, Brand Cache, Concurrency & Settings
         .expect(200);
 
       const settings = await agent.get('/api/settings').expect(200);
-      expect(settings.body.monitors.length).toBe(3);
+      expect(settings.body.monitors.length).toBe(2);
+      expect(settings.body.monitors[0].schedule).toBe('every_3_days');
 
       // Default monitor cannot be deleted
       const defaultMon = settings.body.monitors[0];

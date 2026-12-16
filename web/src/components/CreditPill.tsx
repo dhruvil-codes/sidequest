@@ -23,6 +23,7 @@ export function CreditPill({
         size="sm"
         nativeButton={false}
         role="link"
+        className="sq-credit-pill-warn"
         data-testid="credit-pill"
         data-low-credits="true"
         data-status="warn"
@@ -31,8 +32,8 @@ export function CreditPill({
           <a href={usage.upgradeUrl} target="_blank" rel="noopener noreferrer" />
         }
       >
-        <Icon icon={Warning} size={16} className="text-warn-text" />
-        <span className="data text-warn-text">{label}</span>
+        <Icon icon={Warning} size={16} />
+        <span className="data">{label}</span>
       </Button>
     );
   }

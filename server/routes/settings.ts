@@ -15,7 +15,12 @@ import type { AppConfig } from '../config.js';
 import type { ContextDevClient } from '../context/client.js';
 import type { SidequestDatabase } from '../db/database.js';
 import type { DiscoveryService } from '../domain/discoveryService.js';
-import { AppError, asyncHandler, NeedsReconnectError } from '../security/middleware.js';
+import {
+  AppError,
+  asyncHandler,
+  MonitorLimitError,
+  NeedsReconnectError,
+} from '../security/middleware.js';
 import { assertSafeHttpsUrlWithDns } from '../security/urlValidator.js';
 
 export function createSettingsRouter(deps: {
@@ -160,11 +165,7 @@ export function createSettingsRouter(deps: {
 
       const existing = await contextClient.listMonitors(uid);
       if (existing.length >= MAX_MONITORS) {
-        throw new AppError(
-          400,
-          'MONITOR_LIMIT_REACHED',
-          `You can keep up to ${MAX_MONITORS} active monitors on this workspace.`
-        );
+        throw new MonitorLimitError(MAX_MONITORS);
       }
 
       const parsedUrl = new URL(canonicalUrl);
@@ -177,6 +178,14 @@ export function createSettingsRouter(deps: {
         label,
         target: canonicalUrl,
         kind: 'custom',
+        type: 'page',
+        schedule: parsed.data.schedule,
+        ...(parsed.data.opportunityId
+          ? {
+              instructions:
+                'Alert on deadline changes, application portal opening or closing, or prize/grant amount updates.',
+            }
+          : {}),
       });
       const monitors = await contextClient.listMonitors(uid);
 

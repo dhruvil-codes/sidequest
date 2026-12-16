@@ -1,12 +1,16 @@
 import { Router, type Request, type Response } from 'express';
 import {
-  DEEP_PREP_CREDIT_COST,
+  FAST_PREP_CREDIT_COST,
   MAX_MONITORS,
+  ResumeUploadRequestSchema,
+  ULTRA_PREP_CREDIT_COST,
   WorkspaceChatRequestSchema,
   WorkspaceScanRequestSchema,
   type MonitorDTO,
   type OpportunityCardDTO,
   type OpportunityCategory,
+  type PrepBriefMode,
+  type ResumeUploadResponseDTO,
   type UsageDTO,
   type WorkspaceChatFilterDTO,
   type WorkspaceChatResponseDTO,
@@ -17,12 +21,20 @@ import {
 import { createRequireAuthMiddleware } from '../auth/session.js';
 import type { ContextDevClient } from '../context/client.js';
 import type { OpportunityRow, SidequestDatabase } from '../db/database.js';
+import type { BrandService } from '../domain/brandService.js';
 import type { DiscoveryService } from '../domain/discoveryService.js';
 import type { PrepService } from '../domain/prepService.js';
+import {
+  buildReadinessAudit,
+  toResumeSummary,
+  type ResumeService,
+} from '../domain/resumeService.js';
 import { AppError, asyncHandler, NeedsReconnectError } from '../security/middleware.js';
 import {
   buildFundingTimeline,
+  buildShareCardDTO,
   buildSuggestedPrompts,
+  buildUpgradeNudgeDTO,
   buildWorkspaceGraph,
 } from '../services/workspaceGraph.js';
 
@@ -31,6 +43,8 @@ export interface WorkspaceRouterDeps {
   contextClient: ContextDevClient;
   discoveryService: DiscoveryService;
   prepService: PrepService;
+  resumeService: ResumeService;
+  brandService: BrandService;
 }
 
 const EXPLICIT_SCHEME_URL_RE =
@@ -80,7 +94,14 @@ function parseFilterCriteria(message: string): {
   const lower = message.toLowerCase();
   const categories: OpportunityCategory[] = [];
 
-  if (/\bgrants?\b/.test(lower)) categories.push('grant');
+  if (/\btravel\s+grants?\b|\bconference\s+travel\b|\btravel\s+stipends?\b/.test(lower)) {
+    categories.push('travel_grant');
+  } else if (/\bgrants?\b/.test(lower)) {
+    categories.push('grant');
+  }
+  if (/\b(dev\s+perks?|perks?|student\s+pack|compute\s+perks?|free\s+tier)\b/.test(lower)) {
+    categories.push('dev_perks');
+  }
   if (/\b(hackathons?|sprints?)\b/.test(lower)) categories.push('hackathon');
   if (/\b(credits?|cloud|gpu|compute|startup\s+credits?)\b/.test(lower)) {
     categories.push('startup_credits');
@@ -202,7 +223,8 @@ function resolveTargetOpportunity(
 }
 
 export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
-  const { database, contextClient, discoveryService, prepService } = deps;
+  const { database, contextClient, discoveryService, prepService, resumeService, brandService } =
+    deps;
   const router = Router();
   const requireAuth = createRequireAuthMiddleware(database);
 
@@ -225,6 +247,9 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
     const profile = discoveryService.parseProfile(account.profile_json, account.profile_url);
     const preferences = discoveryService.parsePreferences(account.preferences_json);
     const pendingUrls = database.getAccountPendingScanUrls(uid);
+    const resumeAudit = database.getResumeAudit(uid);
+    const resumeSummary = resumeAudit ? toResumeSummary(resumeAudit) : null;
+    const readinessAudit = buildReadinessAudit(profile, resumeAudit);
 
     const allRows = database.db
       .prepare('SELECT * FROM opportunities WHERE uid = ?')
@@ -265,6 +290,10 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
       }
     }
 
+    const shareCard = buildShareCardDTO(profile, opportunities, readinessAudit, graph);
+    const upgradeNudge = buildUpgradeNudgeDTO(usage, monitors);
+    const logoLinkEnabled = brandService.isLogoLinkEnabled();
+
     return {
       account: {
         uid: account.uid,
@@ -291,6 +320,13 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
         ? new Date(account.last_synced_at).toISOString()
         : null,
       usage,
+      resumeAudit,
+      resumeSummary,
+      readinessAudit,
+      shareCard,
+      upgradeNudge,
+      logoLinkEnabled,
+      logoClientIdConfigured: logoLinkEnabled,
     };
   }
 
@@ -301,6 +337,47 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
 
   router.get('/api/workspace', requireAuth, handleGetWorkspaceState);
   router.get('/api/workspace/state', requireAuth, handleGetWorkspaceState);
+
+  /**
+   * 1-credit PDF/DOCX resume upload + 0-extra-credit Readiness Audit & Proof-Point Bank.
+   * Route-scoped 8mb JSON body limit is mounted in server/app.ts before the global 256kb limit.
+   */
+  router.post(
+    '/api/workspace/resume',
+    requireAuth,
+    asyncHandler(async (req: Request, res: Response) => {
+      const parsed = ResumeUploadRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        throw new AppError(
+          400,
+          'VALIDATION_ERROR',
+          parsed.error.issues[0]?.message || 'Invalid resume upload payload.'
+        );
+      }
+
+      const account = req.account!;
+      const uid = account.uid;
+      const existingProfile = discoveryService.parseProfile(
+        account.profile_json,
+        account.profile_url
+      );
+      const result = await resumeService.uploadAndAuditResume(
+        uid,
+        parsed.data,
+        existingProfile
+      );
+      const workspace = await buildWorkspaceState(uid);
+
+      const body: ResumeUploadResponseDTO = {
+        resumeAudit: result.resumeAudit,
+        resumeSummary: result.resumeSummary,
+        readinessAudit: result.readinessAudit,
+        workspace,
+        usage: workspace.usage,
+      };
+      res.status(200).json(body);
+    })
+  );
 
   router.post(
     '/api/workspace/scan',
@@ -439,7 +516,7 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
 
       const account = req.account!;
       const uid = account.uid;
-      const { message, opportunityId, confirmPaidAction } = parsed.data;
+      const { message, opportunityId, confirmPaidAction, mode: requestedMode } = parsed.data;
       const lower = message.toLowerCase();
 
       // 1. Check for pasted URLs first (with strict SSRF validation BEFORE side effects)
@@ -512,7 +589,7 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
         .prepare('SELECT * FROM opportunities WHERE uid = ?')
         .all(uid) as unknown as OpportunityRow[];
 
-      // 2. Deep Prep Brief intent
+      // 2. Prep Brief intent (Fast 11 cr default; Ultra 100 cr when explicitly requested)
       const asksForPrep =
         Boolean(opportunityId) ||
         /\b(prep|prepare|brief|draft|application\s+outline|apply\s+for|help\s+me\s+apply)\b/i.test(
@@ -526,16 +603,26 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
         }
 
         if (target) {
+          const prepMode: PrepBriefMode =
+            requestedMode ??
+            (/\b(ultra|deep\s+research)\b/i.test(message) ? 'ultra' : 'fast');
+          const modeCost =
+            prepMode === 'ultra' ? ULTRA_PREP_CREDIT_COST : FAST_PREP_CREDIT_COST;
+          const modeLabel = prepMode === 'ultra' ? 'Ultra Deep Research Brief' : 'Fast Prep Brief';
+
           const userMsg = database.appendWorkspaceMessage(uid, {
             role: 'user',
             kind: 'user_prompt',
             intent: 'deep_prep',
             text: message,
-            payload: { opportunityId: target.id },
+            payload: { opportunityId: target.id, mode: prepMode },
           });
 
           const cachedBrief = prepService.getPersistedBrief(uid, target);
-          if (cachedBrief) {
+          const cacheSatisfies =
+            cachedBrief !== null && (prepMode === 'fast' || cachedBrief.mode === 'ultra');
+
+          if (cachedBrief && cacheSatisfies) {
             const opportunities = discoveryService.getActiveOpportunityCards(uid);
             const graph = buildWorkspaceGraph(profile, opportunities);
             const timeline = buildFundingTimeline(opportunities);
@@ -546,7 +633,7 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
               role: 'assistant',
               kind: 'prep_brief',
               intent: 'deep_prep',
-              text: `Loaded your saved Deep Prep Brief for ${target.title} (0 credits, cached).`,
+              text: `Loaded your saved ${cachedBrief.mode === 'ultra' ? 'Ultra Deep Research Brief' : 'Fast Prep Brief'} for ${target.title} (0 credits, cached).`,
               creditsSpent: 0,
               suggestedPrompts,
               payload: { opportunityId: target.id, cached: true, prepBrief: cachedBrief },
@@ -574,15 +661,15 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
           if (!confirmPaidAction) {
             const usage = await safeGetUsage(uid, account.needs_reconnect);
             const remaining = usage?.creditsRemaining ?? 0;
-            const canAfford = remaining >= DEEP_PREP_CREDIT_COST;
+            const canAfford = remaining >= modeCost;
             const opportunities = discoveryService.getActiveOpportunityCards(uid);
             const graph = buildWorkspaceGraph(profile, opportunities);
             const timeline = buildFundingTimeline(opportunities);
             const suggestedPrompts = buildSuggestedPrompts(profile, opportunities, timeline);
 
             const confirmText = canAfford
-              ? `Generating a tailored Deep Prep Brief for ${target.title} (${target.organization}) uses ${DEEP_PREP_CREDIT_COST} Context.dev credits (you have ${remaining} remaining). Confirm to run it in this thread.`
-              : `A Deep Prep Brief for ${target.title} requires ${DEEP_PREP_CREDIT_COST} Context.dev credits, and you currently have ${remaining} remaining. Top up your Context.dev balance to generate it.`;
+              ? `Generating a tailored ${modeLabel} for ${target.title} (${target.organization}) uses ${modeCost} Context.dev credits (you have ${remaining} remaining). Confirm to run it in this thread.`
+              : `A ${modeLabel} for ${target.title} requires ${modeCost} Context.dev credits, and you currently have ${remaining} remaining. Upgrade your Context.dev plan to generate it.`;
 
             const assistantMsg = database.appendWorkspaceMessage(uid, {
               role: 'assistant',
@@ -594,7 +681,8 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
               payload: {
                 opportunityId: target.id,
                 opportunityTitle: target.title,
-                creditsCost: DEEP_PREP_CREDIT_COST,
+                mode: prepMode,
+                creditsCost: modeCost,
                 canAfford,
               },
             });
@@ -603,14 +691,15 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
               intent: 'deep_prep',
               userMessage: userMsg,
               assistantMessage: assistantMsg,
-              creditsCost: DEEP_PREP_CREDIT_COST,
+              creditsCost: modeCost,
               creditsSpent: 0,
               requiresConfirmation: true,
               confirmAction: {
                 type: 'deep_prep',
+                mode: prepMode,
                 opportunityId: target.id,
                 opportunityTitle: target.title,
-                creditsCost: DEEP_PREP_CREDIT_COST,
+                creditsCost: modeCost,
                 canAfford,
               },
               profile,
@@ -624,19 +713,21 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
             return;
           }
 
-          // Confirmed paid Deep Prep generation (enforces LowCreditsError 402 if < 100)
-          const prepResult = await prepService.generateOrGetBrief(uid, target.id);
+          // Confirmed paid Prep Brief generation (enforces 402 USAGE_EXCEEDED if short)
+          const prepResult = await prepService.generateOrGetBrief(uid, target.id, {
+            mode: prepMode,
+          });
           const opportunities = discoveryService.getActiveOpportunityCards(uid);
           const graph = buildWorkspaceGraph(profile, opportunities);
           const timeline = buildFundingTimeline(opportunities);
           const suggestedPrompts = buildSuggestedPrompts(profile, opportunities, timeline);
-          const spent = prepResult.cached ? 0 : DEEP_PREP_CREDIT_COST;
+          const spent = prepResult.cached ? 0 : modeCost;
 
           const assistantMsg = database.appendWorkspaceMessage(uid, {
             role: 'assistant',
             kind: 'prep_brief',
             intent: 'deep_prep',
-            text: `Your Deep Prep Brief for ${target.title} is ready (${spent} credits spent). It is saved to your workspace so revisiting it costs 0 credits.`,
+            text: `Your ${modeLabel} for ${target.title} is ready (${spent} credits spent). It is saved to your workspace so revisiting it costs 0 credits.`,
             creditsSpent: spent,
             suggestedPrompts,
             payload: {
@@ -762,7 +853,9 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
                 hay.includes('no equity') ||
                 o.category === 'grant' ||
                 o.category === 'startup_credits' ||
-                o.category === 'bounty'
+                o.category === 'bounty' ||
+                o.category === 'dev_perks' ||
+                o.category === 'travel_grant'
               );
             });
           }
@@ -826,8 +919,8 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
 
       const explainText =
         opportunities.length > 0
-          ? `Your workspace currently tracks ${opportunities.length} verified open opportunities totaling $${graph.totalMatchedValueUsd.toLocaleString('en-US')} across ${graph.totalsByCategory.length} categories (${timeline.urgentCount} closing within 7 days). Paste another link (X, LinkedIn, or startup site), filter by category or deadline, or ask me to prep any application.`
-          : 'Paste your GitHub, X, LinkedIn, portfolio, or startup URL here and I will extract your projects and match verified open grants, credits, hackathons, fellowships, and bounties.';
+          ? `Your workspace currently tracks ${opportunities.length} verified open opportunities totaling $${graph.totalMatchedValueUsd.toLocaleString('en-US')} across ${graph.totalsByCategory.length} categories (${timeline.urgentCount} closing within 7 days). Paste another link (X, LinkedIn, or startup site), upload a PDF/DOCX resume, filter by category or deadline, or ask me to prep any application.`
+          : 'Paste your GitHub, X, LinkedIn, portfolio, or startup URL here and I will extract your projects and match verified open grants, credits, dev perks, hackathons, fellowships, travel grants, and bounties.';
 
       const assistantMsg = database.appendWorkspaceMessage(uid, {
         role: 'assistant',

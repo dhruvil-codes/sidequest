@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  CONTEXT_BILLING_URL,
-  DEEP_PREP_CREDIT_COST,
+  FAST_PREP_CREDIT_COST,
+  ULTRA_PREP_CREDIT_COST,
   type PrepBriefDTO,
+  type PrepBriefMode,
+  type UsageDTO,
   type WorkspaceMessageDTO,
 } from '../../../shared/types';
-import { CheckCircle, Icon, Launch, Link as LinkIcon, MagicWand } from '@/components/quartz/icon';
-import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/quartz/ui/alert';
+import { CheckCircle, Flash, Icon, Link as LinkIcon, MagicWand } from '@/components/quartz/icon';
 import { Badge } from '@/components/quartz/ui/badge';
 import { Button } from '@/components/quartz/ui/button';
 import {
@@ -20,9 +21,9 @@ import { Checkbox } from '@/components/quartz/ui/checkbox';
 import { CopyButton } from '@/components/quartz/ui/copy-button';
 import { Status } from '@/components/quartz/ui/status';
 import { useUiGeneration, useUiScanOverlay } from '../hooks/useUiGeneration';
-import { isSafeExternalHttpsUrl } from '../lib/format';
 import { BrandMark } from './BrandMark';
 import { ContextDevLogo } from './ContextDevLogo';
+import { UpgradeContextCard } from './UpgradeContextCard';
 
 export interface WorkspaceThreadProps {
   messages: WorkspaceMessageDTO[];
@@ -30,10 +31,19 @@ export interface WorkspaceThreadProps {
   sendingChat: boolean;
   scanningLinkLabel: string | null;
   confirmingPrepId: string | null;
+  confirmingPrepMode?: PrepBriefMode | null;
+  upgradingPrepId?: string | null;
   dismissedConfirmIds: ReadonlySet<string>;
-  upgradeUrl?: string;
-  onConfirmDeepPrep: (messageId: string, opportunityId: string, opportunityTitle: string) => Promise<void>;
+  usage?: UsageDTO | null;
+  onConfirmDeepPrep: (
+    messageId: string,
+    opportunityId: string,
+    opportunityTitle: string,
+    mode: PrepBriefMode
+  ) => Promise<void>;
+  onUpgradeBriefToUltra?: (opportunityId: string) => Promise<void>;
   onCancelDeepPrep: (messageId: string) => void;
+  onRefreshBalance?: () => void;
 }
 
 function StreamingText({ text, animate }: { text: string; animate: boolean }) {
@@ -113,16 +123,20 @@ function ScanningLinkCard({ label }: { label: string }) {
 function InThreadPrepBrief({
   brief,
   animate,
+  upgrading,
+  onUpgradeToUltra,
 }: {
   brief: PrepBriefDTO;
   animate: boolean;
+  upgrading: boolean;
+  onUpgradeToUltra?: (opportunityId: string) => Promise<void>;
 }) {
   const briefRef = useRef<HTMLDivElement>(null);
   const [checkedItems, setCheckedItems] = useState<Record<number, boolean>>({});
 
   useUiGeneration(briefRef, {
     enabled: animate,
-    triggerKey: brief.id,
+    triggerKey: `${brief.id}-${brief.mode}`,
     variant: 'ui',
     mode: 'skeleton',
     duration: 2000,
@@ -131,17 +145,27 @@ function InThreadPrepBrief({
 
   const { fitAnalysis, positioningStrategy, applicationOutline, submissionChecklist } =
     brief.sections;
+  const isUltra = brief.mode === 'ultra';
 
   return (
-    <div ref={briefRef} data-testid={`in-thread-prep-brief-${brief.opportunityId}`}>
+    <div
+      ref={briefRef}
+      data-testid={`in-thread-prep-brief-${brief.opportunityId}`}
+      data-prep-mode={brief.mode}
+    >
       <Card>
         <CardHeader className="items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <Icon icon={MagicWand} size={16} className="text-text-2" />
-            <CardTitle>Deep Prep Brief</CardTitle>
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <Icon icon={isUltra ? MagicWand : Flash} size={16} className="text-text-2" />
+            <CardTitle>{isUltra ? 'Ultra Deep Research Brief' : 'Fast Prep Brief'}</CardTitle>
             <Badge variant="outline" size="sm">
-              {brief.creditsSpent > 0 ? `${brief.creditsSpent} credits` : 'Cached'}
+              {isUltra ? `Ultra · ${ULTRA_PREP_CREDIT_COST} cr` : `Fast · ${FAST_PREP_CREDIT_COST} cr`}
             </Badge>
+            {brief.creditsSpent === 0 && (
+              <Badge variant="secondary" size="sm">
+                Cached
+              </Badge>
+            )}
           </div>
           <CopyButton value={brief.markdown} label="full brief" showLabel size="sm" />
         </CardHeader>
@@ -259,6 +283,33 @@ function InThreadPrepBrief({
             </div>
           </div>
         </CardContent>
+
+        {/* Upgrade from Fast (11 cr) to Ultra Deep Research (100 cr) in place */}
+        {!isUltra && onUpgradeToUltra && (
+          <CardFooter className="flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-0.5 min-w-0">
+              <p className="type-label text-text-1">Want deeper portal &amp; rubric research?</p>
+              <p className="type-body-sm text-text-2">
+                Ultra Deep Research ({ULTRA_PREP_CREDIT_COST} cr) pulls sponsor blogs, past winners,
+                and builds a full tailored proposal in place.
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="context-connect-btn shrink-0"
+              pending={upgrading}
+              pendingLabel="Upgrading to Ultra..."
+              onClick={() => {
+                void onUpgradeToUltra(brief.opportunityId);
+              }}
+              data-testid={`upgrade-prep-ultra-${brief.opportunityId}`}
+            >
+              <Icon icon={MagicWand} size={12} />
+              <span>Upgrade to Ultra Deep Research ({ULTRA_PREP_CREDIT_COST} cr)</span>
+            </Button>
+          </CardFooter>
+        )}
       </Card>
     </div>
   );
@@ -270,16 +321,18 @@ export function WorkspaceThread({
   sendingChat,
   scanningLinkLabel,
   confirmingPrepId,
+  confirmingPrepMode,
+  upgradingPrepId,
   dismissedConfirmIds,
-  upgradeUrl,
+  usage = null,
   onConfirmDeepPrep,
+  onUpgradeBriefToUltra,
   onCancelDeepPrep,
+  onRefreshBalance,
 }: WorkspaceThreadProps) {
   if (messages.length === 0 && !sendingChat && !scanningLinkLabel) {
     return null;
   }
-
-  const billingHref = isSafeExternalHttpsUrl(upgradeUrl) ? upgradeUrl! : CONTEXT_BILLING_URL;
 
   return (
     <section
@@ -326,7 +379,6 @@ export function WorkspaceThread({
             );
           }
 
-          // Assistant turn
           const confirmOppId =
             msg.kind === 'prep_confirm' && typeof msg.payload?.opportunityId === 'string'
               ? msg.payload.opportunityId
@@ -335,12 +387,9 @@ export function WorkspaceThread({
             msg.kind === 'prep_confirm' && typeof msg.payload?.opportunityTitle === 'string'
               ? msg.payload.opportunityTitle
               : 'this opportunity';
-          const confirmCost =
-            msg.kind === 'prep_confirm' && typeof msg.payload?.creditsCost === 'number'
-              ? msg.payload.creditsCost
-              : DEEP_PREP_CREDIT_COST;
-          const canAfford =
-            msg.kind === 'prep_confirm' && typeof msg.payload?.canAfford === 'boolean'
+          const canAffordFast = usage
+            ? usage.canRunFastPrep
+            : msg.kind === 'prep_confirm' && typeof msg.payload?.canAfford === 'boolean'
               ? msg.payload.canAfford
               : true;
           const isDismissed = dismissedConfirmIds.has(msg.id);
@@ -376,36 +425,78 @@ export function WorkspaceThread({
                   )}
                 </div>
 
-                {/* Inline Deep Prep Credit Confirmation Card */}
+                {/* Inline Fast Prep (11 cr) / Ultra Deep Research (100 cr) Confirmation Card */}
                 {msg.kind === 'prep_confirm' && confirmOppId && !isDismissed && (
-                  canAfford ? (
+                  canAffordFast ? (
                     <Card data-testid={`prep-confirm-card-${confirmOppId}`}>
                       <CardHeader>
-                        <CardTitle>Confirm Deep Prep Brief</CardTitle>
+                        <CardTitle>Choose Prep Brief depth for {confirmTitle}</CardTitle>
                       </CardHeader>
-                      <CardContent>
-                        <p className="type-body-sm text-text-2">
-                          Sidequest will run a tailored Context.dev research pass for{' '}
-                          <span className="text-text-1">{confirmTitle}</span> using{' '}
-                          <span className="text-text-1 data">{confirmCost} credits</span>. Once
-                          generated, reopening it is free.
-                        </p>
+                      <CardContent className="space-y-3">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <div className="rounded-soft border border-frame bg-page p-3 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="type-label text-text-1">Fast Prep (Default)</span>
+                              <Badge variant="outline" size="sm">
+                                <span className="data">{FAST_PREP_CREDIT_COST} credits</span>
+                              </Badge>
+                            </div>
+                            <p className="type-body-sm text-text-2">
+                              Instant fit analysis, positioning strategy, and copyable draft opener.
+                              Reopening is free.
+                            </p>
+                          </div>
+
+                          <div className="rounded-soft border border-hair bg-well p-3 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="type-label text-text-1">Ultra Deep Research</span>
+                              <Badge variant="outline" size="sm">
+                                <span className="data">{ULTRA_PREP_CREDIT_COST} credits</span>
+                              </Badge>
+                            </div>
+                            <p className="type-body-sm text-text-2">
+                              Deep portal and rubric research across sponsor blogs and past winners
+                              plus a comprehensive tailored proposal.
+                            </p>
+                          </div>
+                        </div>
                       </CardContent>
-                      <CardFooter className="gap-2">
+                      <CardFooter className="flex-wrap gap-2">
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          pending={
+                            confirmingPrepId === confirmOppId && confirmingPrepMode === 'fast'
+                          }
+                          pendingLabel="Generating Fast Prep..."
+                          disabled={confirmingPrepId === confirmOppId}
+                          onClick={() => {
+                            void onConfirmDeepPrep(msg.id, confirmOppId, confirmTitle, 'fast');
+                          }}
+                          data-testid={`confirm-prep-btn-${confirmOppId}`}
+                        >
+                          <Icon icon={Flash} size={12} />
+                          <span>Fast Prep ({FAST_PREP_CREDIT_COST} credits)</span>
+                        </Button>
+
                         <Button
                           variant="secondary"
                           size="sm"
                           className="context-connect-btn"
-                          pending={confirmingPrepId === confirmOppId}
-                          pendingLabel="Generating brief..."
+                          pending={
+                            confirmingPrepId === confirmOppId && confirmingPrepMode === 'ultra'
+                          }
+                          pendingLabel="Running Ultra Research..."
+                          disabled={confirmingPrepId === confirmOppId}
                           onClick={() => {
-                            void onConfirmDeepPrep(msg.id, confirmOppId, confirmTitle);
+                            void onConfirmDeepPrep(msg.id, confirmOppId, confirmTitle, 'ultra');
                           }}
-                          data-testid={`confirm-prep-btn-${confirmOppId}`}
+                          data-testid={`confirm-ultra-prep-btn-${confirmOppId}`}
                         >
                           <ContextDevLogo className="h-3 w-auto" />
-                          <span>Confirm ~{confirmCost} credits</span>
+                          <span>Ultra Deep Research ({ULTRA_PREP_CREDIT_COST} credits)</span>
                         </Button>
+
                         <Button
                           variant="ghost"
                           size="sm"
@@ -418,33 +509,24 @@ export function WorkspaceThread({
                       </CardFooter>
                     </Card>
                   ) : (
-                    <Alert status="warn" data-testid="prep-low-credits-alert">
-                      <AlertTitle>Low Context.dev credit balance</AlertTitle>
-                      <AlertDescription>
-                        A Deep Prep Brief requires {confirmCost} Context.dev credits. Top up your
-                        Context.dev account to generate tailored application drafts.
-                      </AlertDescription>
-                      <AlertAction>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          nativeButton={false}
-                          role="link"
-                          className="context-connect-btn"
-                          render={
-                            <a href={billingHref} target="_blank" rel="noopener noreferrer" />
-                          }
-                        >
-                          <Icon icon={Launch} size={12} />
-                          <span>Top up on Context.dev</span>
-                        </Button>
-                      </AlertAction>
-                    </Alert>
+                    <UpgradeContextCard
+                      reason="usage_exceeded"
+                      usage={usage}
+                      requiredCredits={FAST_PREP_CREDIT_COST}
+                      onRefreshBalance={onRefreshBalance}
+                    />
                   )
                 )}
 
-                {/* In-Thread Deep Prep Brief */}
-                {prepBrief && <InThreadPrepBrief brief={prepBrief} animate={isLive} />}
+                {/* In-Thread Prep Brief */}
+                {prepBrief && (
+                  <InThreadPrepBrief
+                    brief={prepBrief}
+                    animate={isLive}
+                    upgrading={upgradingPrepId === prepBrief.opportunityId}
+                    onUpgradeToUltra={onUpgradeBriefToUltra}
+                  />
+                )}
               </div>
             </div>
           );

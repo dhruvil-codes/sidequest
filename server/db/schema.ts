@@ -75,6 +75,8 @@ CREATE TABLE IF NOT EXISTS prep_briefs (
   id TEXT PRIMARY KEY,
   opportunity_id TEXT NOT NULL UNIQUE,
   uid TEXT NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'ultra',
+  upgraded_from_fast INTEGER NOT NULL DEFAULT 0,
   brief_json TEXT NOT NULL,
   credits_spent INTEGER NOT NULL DEFAULT 100,
   generated_at INTEGER NOT NULL,
@@ -106,4 +108,28 @@ CREATE TABLE IF NOT EXISTS workspace_messages (
   FOREIGN KEY (uid) REFERENCES accounts(uid) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_ws_msg_uid_time ON workspace_messages(uid, created_at);
+
+CREATE TABLE IF NOT EXISTS resume_audits (
+  uid TEXT PRIMARY KEY,
+  file_name TEXT NOT NULL,
+  extension TEXT NOT NULL,
+  word_count INTEGER NOT NULL DEFAULT 0,
+  readiness_score INTEGER NOT NULL DEFAULT 0,
+  background_line TEXT,
+  extracted_skills_json TEXT NOT NULL DEFAULT '[]',
+  extracted_highlights_json TEXT NOT NULL DEFAULT '[]',
+  proof_points_json TEXT NOT NULL DEFAULT '[]',
+  readiness_checks_json TEXT NOT NULL DEFAULT '[]',
+  parse_credits_used INTEGER NOT NULL DEFAULT 1,
+  uploaded_at INTEGER NOT NULL,
+  FOREIGN KEY (uid) REFERENCES accounts(uid) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS telemetry_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_type TEXT NOT NULL,
+  credits_delta INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_telemetry_type_time ON telemetry_events(event_type, created_at);
 `;

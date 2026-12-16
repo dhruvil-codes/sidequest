@@ -1,8 +1,11 @@
 import { Router, type Request, type Response } from 'express';
 import {
+  BatchPrepRequestSchema,
   FeedQuerySchema,
+  MAX_MONITORS,
   PrepBriefRequestSchema,
   UpdateOpportunityRequestSchema,
+  WatchOpportunityRequestSchema,
   type OpportunitiesResponseDTO,
   type OpportunityDetailResponseDTO,
   type UsageDTO,
@@ -12,7 +15,12 @@ import type { ContextDevClient } from '../context/client.js';
 import type { OpportunityRow, SidequestDatabase } from '../db/database.js';
 import type { DiscoveryService } from '../domain/discoveryService.js';
 import type { PrepService } from '../domain/prepService.js';
-import { AppError, asyncHandler, NeedsReconnectError } from '../security/middleware.js';
+import {
+  AppError,
+  asyncHandler,
+  MonitorLimitError,
+  NeedsReconnectError,
+} from '../security/middleware.js';
 
 function compareNullableDeadlineAsc(a: OpportunityRow, b: OpportunityRow): number {
   if (a.is_rolling !== b.is_rolling) return a.is_rolling - b.is_rolling;
@@ -144,6 +152,29 @@ export function createOpportunitiesRouter(deps: {
     })
   );
 
+  /**
+   * 1-click Batch Prep for up to 3 opportunities (sequential, respects 2-concurrent limit).
+   * Mounted BEFORE /:id so Express never matches "batch-prep" as an opportunity ID.
+   */
+  router.post(
+    '/api/opportunities/batch-prep',
+    requireAuth,
+    asyncHandler(async (req: Request, res: Response) => {
+      const parsed = BatchPrepRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        throw new AppError(
+          400,
+          'VALIDATION_ERROR',
+          parsed.error.issues[0]?.message || 'Invalid batch prep request.'
+        );
+      }
+
+      const uid = req.account!.uid;
+      const result = await prepService.runBatchPrep(uid, parsed.data);
+      res.status(200).json(result);
+    })
+  );
+
   router.get(
     '/api/opportunities/:id',
     requireAuth,
@@ -241,9 +272,62 @@ export function createOpportunitiesRouter(deps: {
       const uid = req.account!.uid;
       const oppId = String(req.params.id);
       const result = await prepService.generateOrGetBrief(uid, oppId, {
+        mode: parsed.data.mode,
         regenerate: parsed.data.regenerate,
       });
       res.status(200).json(result);
+    })
+  );
+
+  /**
+   * 1-click "Watch this portal" semantic page monitor (default: weekly, 1 cr/run).
+   * Returns 409 MONITOR_LIMIT_REACHED when MAX_MONITORS (8) is reached.
+   */
+  router.post(
+    '/api/opportunities/:id/watch',
+    requireAuth,
+    asyncHandler(async (req: Request, res: Response) => {
+      const parsed = WatchOpportunityRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        throw new AppError(400, 'VALIDATION_ERROR', 'Invalid watch monitor schedule.');
+      }
+
+      const uid = req.account!.uid;
+      const oppId = String(req.params.id);
+      const opp = database.db
+        .prepare('SELECT * FROM opportunities WHERE id = ? AND uid = ?')
+        .get(oppId, uid) as unknown as OpportunityRow | undefined;
+
+      if (!opp) {
+        throw new AppError(404, 'NOT_FOUND', 'Opportunity not found.');
+      }
+
+      const canonicalUrl = discoveryService.canonicalizeWatchlistUrl(opp.official_url);
+      const existing = await contextClient.listMonitors(uid);
+      const already = existing.find(
+        (m) => m.target === canonicalUrl || m.target === opp.official_url
+      );
+      if (already) {
+        res.status(200).json({ monitor: already, monitors: existing, alreadyWatching: true });
+        return;
+      }
+
+      if (existing.length >= MAX_MONITORS) {
+        throw new MonitorLimitError(MAX_MONITORS);
+      }
+
+      const monitor = await contextClient.createMonitor(uid, {
+        label: `Portal · ${opp.title}`.slice(0, 96),
+        target: canonicalUrl,
+        kind: 'custom',
+        type: 'page',
+        schedule: parsed.data.schedule,
+        instructions:
+          'Alert on deadline changes, application portal opening or closing, or prize/grant amount updates.',
+      });
+      const monitors = await contextClient.listMonitors(uid);
+
+      res.status(201).json({ monitor, monitors, alreadyWatching: false });
     })
   );
 

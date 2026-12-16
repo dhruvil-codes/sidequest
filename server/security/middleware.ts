@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import type { ApiErrorBody } from '../../shared/types.js';
+import { CONTEXT_BILLING_URL, type ApiErrorBody } from '../../shared/types.js';
 import { InvalidUrlError } from './urlValidator.js';
 
 export class AppError extends Error {
@@ -42,11 +42,36 @@ export class LowCreditsError extends AppError {
   constructor(creditsRemaining: number, required = 100) {
     super(
       402,
-      'LOW_CREDITS',
-      `You need at least ${required} credits to generate a Deep Prep Brief (currently ${creditsRemaining} remaining).`,
-      { lowCredits: true, details: { creditsRemaining, required } }
+      'USAGE_EXCEEDED',
+      `You need at least ${required} credits for this action (currently ${creditsRemaining} remaining).`,
+      {
+        lowCredits: true,
+        details: {
+          creditsRemaining,
+          creditsRequired: required,
+          required,
+          upgradeUrl: CONTEXT_BILLING_URL,
+        },
+      }
     );
     this.name = 'LowCreditsError';
+  }
+}
+
+export class MonitorLimitError extends AppError {
+  constructor(limit: number) {
+    super(
+      409,
+      'MONITOR_LIMIT_REACHED',
+      `You can keep up to ${limit} active monitors on this workspace.`,
+      {
+        details: {
+          limit,
+          upgradeUrl: CONTEXT_BILLING_URL,
+        },
+      }
+    );
+    this.name = 'MonitorLimitError';
   }
 }
 
@@ -66,7 +91,7 @@ const CSP_HEADER = [
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com data:",
-  "img-src 'self' data: https:",
+  "img-src 'self' data: https: blob:",
   "connect-src 'self'",
   "frame-ancestors 'none'",
   "base-uri 'self'",
@@ -79,7 +104,7 @@ export function securityHeadersMiddleware(
   next: NextFunction
 ): void {
   res.setHeader('Content-Security-Policy', CSP_HEADER);
-  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
@@ -183,15 +208,28 @@ export function errorHandlerMiddleware(
     return;
   }
 
-  if (err && typeof err === 'object' && 'type' in err && (err as { type?: string }).type === 'entity.parse.failed') {
-    const body: ApiErrorBody = {
-      error: {
-        code: 'INVALID_JSON',
-        message: 'Request body must be valid JSON.',
-      },
-    };
-    res.status(400).json(body);
-    return;
+  if (err && typeof err === 'object' && 'type' in err) {
+    const errType = (err as { type?: string }).type;
+    if (errType === 'entity.parse.failed') {
+      const body: ApiErrorBody = {
+        error: {
+          code: 'INVALID_JSON',
+          message: 'Request body must be valid JSON.',
+        },
+      };
+      res.status(400).json(body);
+      return;
+    }
+    if (errType === 'entity.too.large') {
+      const body: ApiErrorBody = {
+        error: {
+          code: 'PAYLOAD_TOO_LARGE',
+          message: 'Request payload exceeds the maximum allowed size.',
+        },
+      };
+      res.status(413).json(body);
+      return;
+    }
   }
 
   const message =

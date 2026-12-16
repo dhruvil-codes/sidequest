@@ -1,6 +1,7 @@
 import type {
   ApplicationStatus,
   BuilderStage,
+  MonitorCadence,
   OpportunityCategory,
 } from '../../../shared/types';
 
@@ -10,6 +11,8 @@ export const CATEGORY_LABELS: Record<OpportunityCategory, string> = {
   hackathon: 'Hackathon',
   fellowship: 'Fellowship',
   bounty: 'Bounty',
+  dev_perks: 'Compute & Dev Perks',
+  travel_grant: 'Travel Grants',
 };
 
 export const CATEGORY_PLURAL_LABELS: Record<OpportunityCategory, string> = {
@@ -18,6 +21,14 @@ export const CATEGORY_PLURAL_LABELS: Record<OpportunityCategory, string> = {
   hackathon: 'Hackathons',
   fellowship: 'Fellowships',
   bounty: 'Bounties',
+  dev_perks: 'Compute & Dev Perks',
+  travel_grant: 'Travel Grants',
+};
+
+export const MONITOR_CADENCE_LABELS: Record<MonitorCadence, string> = {
+  every_3_days: 'Every 3 days',
+  weekly: 'Weekly',
+  daily: 'Daily',
 };
 
 export const BUILDER_STAGE_LABELS: Record<BuilderStage, string> = {

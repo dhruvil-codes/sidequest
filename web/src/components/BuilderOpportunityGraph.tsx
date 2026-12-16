@@ -13,6 +13,7 @@ import {
   Icon,
   Launch,
   MagicWand,
+  Notification,
 } from '@/components/quartz/icon';
 import { Badge } from '@/components/quartz/ui/badge';
 import { Button } from '@/components/quartz/ui/button';
@@ -36,6 +37,9 @@ export interface BuilderOpportunityGraphProps {
   generationKey: string;
   selectedNodeId: string | null;
   chatHighlightedNodeIds: string[];
+  isWatched?: (opp: OpportunityCardDTO) => boolean;
+  watchingOppId?: string | null;
+  onWatchOpportunity?: (opp: OpportunityCardDTO) => Promise<void>;
   onSelectNode: (node: WorkspaceGraphNodeDTO | null) => void;
   onToggleSave: (opp: OpportunityCardDTO) => Promise<void>;
   onToggleApplied: (opp: OpportunityCardDTO) => Promise<void>;
@@ -90,6 +94,9 @@ export function BuilderOpportunityGraph({
   generationKey,
   selectedNodeId,
   chatHighlightedNodeIds,
+  isWatched,
+  watchingOppId,
+  onWatchOpportunity,
   onSelectNode,
   onToggleSave,
   onToggleApplied,
@@ -880,8 +887,25 @@ export function BuilderOpportunityGraph({
                 data-testid="dock-prep-in-chat"
               >
                 <Icon icon={MagicWand} size={12} />
-                <span>Prep this in chat</span>
+                <span>{selectedOpportunity.hasPrepBrief ? 'Open prep' : 'Fast Prep (11 cr)'}</span>
               </Button>
+
+              {onWatchOpportunity && (
+                <Button
+                  variant={isWatched?.(selectedOpportunity) ? 'secondary' : 'ghost'}
+                  size="sm"
+                  pressed={Boolean(isWatched?.(selectedOpportunity))}
+                  pending={watchingOppId === selectedOpportunity.id}
+                  pendingLabel="Watching..."
+                  onClick={() => {
+                    void onWatchOpportunity(selectedOpportunity);
+                  }}
+                  data-testid="dock-watch-button"
+                >
+                  <Icon icon={Notification} size={12} />
+                  <span>{isWatched?.(selectedOpportunity) ? 'Watching' : 'Watch portal'}</span>
+                </Button>
+              )}
 
               <Button
                 variant="ghost"
