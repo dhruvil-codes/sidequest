@@ -225,7 +225,7 @@ function buildOverlay(el, M, opts) {
   layer.setAttribute("aria-hidden", "true"); // decoration only: assistive tech reads the real element
   Object.assign(layer.style, { left: f2(R.left + scrollX) + "px", top: f2(R.top + scrollY) + "px", width: f2(w) + "px", height: f2(h) + "px" });
   const root = svg("svg", { class: "t-gen-svg", width: f2(w), height: f2(h), viewBox: `0 0 ${f2(w)} ${f2(h)}` }, layer);
-  document.body.appendChild(layer); el.__tGenLayer = layer; // in the page first: SVG geometry can only be measured once it renders
+  el.__tGenLayer = layer; // build SVG geometry detached to avoid per-path forced style recalcs, then mount once
   const G = { el, layer, root, w, h, M: MG, n: (buildOverlay.n = (buildOverlay.n || 0) + 1), parts: [], keys: [], fieldDot: num(opts.fieldDot, 1.05, 0.2),
     fieldStrength: num(opts.fieldStrength, 1, 0), fieldLit: num(opts.fieldLit, 0.8, 0), rain: num(opts.rain, 1, 0) };
   const defs = svg("defs", {}, root);
@@ -240,7 +240,7 @@ function buildOverlay(el, M, opts) {
   }
   G.maxD = maxD; G.span = h + 2 * MG;
 
-  const stroke = (d, parent, cls = "t-gen-wire", extra = {}) => { const e = svg("path", Object.assign({ d, class: cls }, extra), parent); return { el: e, L: e.getTotalLength(), gap: cls === "t-gen-guide" ? GUIDE_GAP : DOT_GAP }; };
+  const stroke = (d, parent, cls = "t-gen-wire", extra = {}) => { const e = svg("path", Object.assign({ d, class: cls }, extra), parent); const geom = e.cloneNode(false); return { el: e, geom, L: geom.getTotalLength(), gap: cls === "t-gen-guide" ? GUIDE_GAP : DOT_GAP }; };
   const head = (parent, r = HEAD) => svg("circle", { r, class: "t-gen-head", opacity: 0 }, parent);
 
   // probe, guides, size label
@@ -269,7 +269,9 @@ function buildOverlay(el, M, opts) {
       const [a, b, c, d] = src.m, k = Math.sqrt(Math.abs(a * d - b * c)) || 1;
       const g = svg("g", { transform: `matrix(${src.m.map((v) => (+v).toFixed(3)).join(" ")})`, style: `stroke-width:${(1.8 / k).toFixed(3)}` }, wire);
       const e = svg(src.tag, Object.assign({}, src.attrs, { class: "t-gen-wire" }), g);
-      strokes.push({ el: e, L: e.getTotalLength ? e.getTotalLength() : 0, gap: DOT_GAP * 0.75, k, local: g });
+      const geom = e.getTotalLength ? e.cloneNode(false) : null;
+      const len = geom ? geom.getTotalLength() : 0;
+      strokes.push({ el: e, geom: len > 0 ? geom : null, L: len, gap: DOT_GAP * 0.75, k, local: g });
     }
     if (!strokes.length) continue;
     strokes.forEach((s) => (s.head = head(s.local || wire, HEAD / (s.k || 1))));
@@ -293,7 +295,7 @@ function buildOverlay(el, M, opts) {
   const inv = (f) => { let lo = 0, hi = 1; for (let i = 0; i < 26; i++) { const m = (lo + hi) / 2; if (OUT(m) < f) lo = m; else hi = m; } return lo; };
   G.flyers = [];
   for (let i = 0; i < 44; i++) {
-    const half = G.outline[i % 2], f = 0.06 + 0.9 * (Math.floor(i / 2) / 21), pt = half.el.getPointAtLength(half.L * f);
+    const half = G.outline[i % 2], f = 0.06 + 0.9 * (Math.floor(i / 2) / 21), pt = (half.geom || half.el).getPointAtLength(half.L * f);
     const ang = hashN(i * 9.1 + G.n) * Math.PI * 2, dist = 30 + 70 * hashN(i * 4.7 + G.n * 2), arr = PH.outline[0] + (PH.outline[1] - PH.outline[0]) * inv(f);
     G.flyers.push({ el: svg("circle", { r: FLY, class: "t-gen-flyer", opacity: 0 }, root), x0: pt.x + Math.cos(ang) * dist, y0: pt.y + Math.sin(ang) * dist, x1: pt.x, y1: pt.y, arr, s0: arr - 0.09 });
   }
@@ -307,6 +309,7 @@ function buildOverlay(el, M, opts) {
   G.scanLine = svg("path", { d: `M-18 0H${f2(w + 18)}`, class: "t-gen-guide t-gen-guide--scan" }, G.scan);
   svg("circle", { cx: 0, cy: 0, r: 2.3, class: "t-gen-head" }, G.scan); svg("circle", { cx: w, cy: 0, r: 2.3, class: "t-gen-head" }, G.scan);
 
+  document.body.appendChild(layer);
   // generation texts
   if (opts.mode === "skeleton-texts") buildTexts(G, el, M, opts);
   return G;
@@ -360,7 +363,7 @@ function drawStroke(s, q, t) {
   }
   if (s.head) {
     const live = (s.live = q > 0 && q < 1); s.head.setAttribute("opacity", live ? 1 : 0);
-    if (live) { const gap = s.gap / (s.k || 1); s.pt = s.el.getPointAtLength(Math.floor((s.L * q) / gap) * gap); s.head.setAttribute("cx", f2(s.pt.x)); s.head.setAttribute("cy", f2(s.pt.y)); }
+    if (live) { const gap = s.gap / (s.k || 1); const target = s.geom || s.el; s.pt = target.getPointAtLength(Math.floor((s.L * q) / gap) * gap); s.head.setAttribute("cx", f2(s.pt.x)); s.head.setAttribute("cy", f2(s.pt.y)); }
   }
   if (s.caps) { s.caps[0].setAttribute("opacity", on ? 1 : 0); s.caps[1].setAttribute("opacity", q >= 1 ? 1 : 0); }
 }

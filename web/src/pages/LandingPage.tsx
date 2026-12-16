@@ -20,19 +20,19 @@ const CREDIT_BREAKDOWN = [
     detail: 'Included on every Context.dev developer account. No subscription fee.',
   },
   {
-    figure: '25',
+    figure: '~37',
     label: 'Credits per workspace scan',
     detail: 'Reads up to 5 public links, verifies deadlines in UTC, and maps live calls.',
   },
   {
-    figure: '100',
-    label: 'Credits per Deep Prep Brief',
-    detail: 'Tailored fit analysis, positioning strategy, and copyable draft starters.',
+    figure: '11',
+    label: 'Credits per Fast Prep Brief',
+    detail: 'Instant fit analysis, positioning, and draft opener (100 cr Ultra Deep Research optional).',
   },
   {
     figure: '0',
     label: 'Credits for cached revisits',
-    detail: 'Saved briefs, daily feeds, and filtered views stay free forever. Zero API keys.',
+    detail: 'Saved briefs, readiness audits, and filtered views stay free forever. Zero API keys.',
   },
 ];
 
@@ -185,7 +185,14 @@ export function LandingPage() {
                 </Button>
               </div>
 
-              <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-1.5 type-body-sm text-text-3 data">
+              <p
+                className="mt-3 type-body-sm text-text-2"
+                data-testid="hero-signup-helper"
+              >
+                New to Context.dev? Create a free account in 30s, 1,000 monthly credits, no card.
+              </p>
+
+              <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1.5 type-body-sm text-text-3 data">
                 <span>Free forever</span>
                 <span>1,000 free monthly Context.dev credits</span>
                 <span>No API keys</span>
@@ -280,6 +287,10 @@ export function LandingPage() {
             </div>
             <p className="type-body-sm text-text-3">
               Reads public profile links only. Disconnect anytime.
+            </p>
+            <p className="type-body-sm text-text-3" data-testid="affiliate-disclosure">
+              Sidequest participates in the Context.dev OAuth referral program and may earn a
+              commission on paid Context.dev upgrades.
             </p>
           </div>
 

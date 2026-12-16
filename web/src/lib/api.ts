@@ -1,8 +1,11 @@
 import type {
   ApiErrorBody,
+  BatchPrepRequestDTO,
+  BatchPrepResponseDTO,
   BuilderProfileDTO,
   FeedRefreshResponseDTO,
   MeResponseDTO,
+  MonitorCadence,
   MonitorDTO,
   OpportunitiesResponseDTO,
   OpportunityCategory,
@@ -10,11 +13,14 @@ import type {
   OpportunityDetailResponseDTO,
   PreferencesDTO,
   PrepareOAuthResponseDTO,
+  PrepBriefMode,
   PrepBriefResponseDTO,
+  ResumeUploadResponseDTO,
   ScanStatusDTO,
   SettingsResponseDTO,
   SetupScanRequest,
   SourceKind,
+  TelemetryClientEvent,
   UpdateOpportunityRequest,
   UpdateProfileRequest,
   UsageDTO,
@@ -115,6 +121,7 @@ export const SOURCE_KIND_LABELS: Record<SourceKind, string> = {
   linkedin: 'LinkedIn',
   portfolio: 'Portfolio',
   startup: 'Startup',
+  resume: 'Resume',
   other: 'Link',
 };
 
@@ -304,17 +311,77 @@ export function updateOpportunity(
   );
 }
 
-export function generatePrepBrief(
+export function uploadWorkspaceResume(body: {
+  fileName: string;
+  contentBase64: string;
+  extension?: 'pdf' | 'docx';
+}): Promise<ResumeUploadResponseDTO> {
+  return apiRequest<ResumeUploadResponseDTO>('/api/workspace/resume', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+export function prepOpportunity(
   id: string,
-  options?: { regenerate?: boolean }
+  options?: { mode?: PrepBriefMode; regenerate?: boolean }
 ): Promise<PrepBriefResponseDTO> {
   return apiRequest<PrepBriefResponseDTO>(
     `/api/opportunities/${encodeURIComponent(id)}/prep`,
     {
       method: 'POST',
-      body: JSON.stringify({ regenerate: Boolean(options?.regenerate) }),
+      body: JSON.stringify({
+        mode: options?.mode ?? 'fast',
+        regenerate: Boolean(options?.regenerate),
+      }),
     }
   );
+}
+
+export function generatePrepBrief(
+  id: string,
+  options?: { mode?: PrepBriefMode; regenerate?: boolean }
+): Promise<PrepBriefResponseDTO> {
+  return prepOpportunity(id, options);
+}
+
+export function batchPrepOpportunities(
+  body: BatchPrepRequestDTO = {}
+): Promise<BatchPrepResponseDTO> {
+  return apiRequest<BatchPrepResponseDTO>('/api/opportunities/batch-prep', {
+    method: 'POST',
+    body: JSON.stringify({
+      ...(body.opportunityIds ? { opportunityIds: body.opportunityIds } : {}),
+      mode: body.mode ?? 'fast',
+    }),
+  });
+}
+
+export function watchOpportunity(
+  id: string,
+  body?: { schedule?: MonitorCadence }
+): Promise<{ monitor: MonitorDTO; monitors: MonitorDTO[]; alreadyWatching: boolean }> {
+  return apiRequest<{ monitor: MonitorDTO; monitors: MonitorDTO[]; alreadyWatching: boolean }>(
+    `/api/opportunities/${encodeURIComponent(id)}/watch`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ schedule: body?.schedule ?? 'weekly' }),
+    }
+  );
+}
+
+export function sendTelemetryEvent(eventType: TelemetryClientEvent): void {
+  void fetch('/api/telemetry/event', {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({ eventType }),
+  }).catch(() => {
+    // Fire-and-forget telemetry never surfaces errors to the user
+  });
 }
 
 export function fetchSettings(): Promise<SettingsResponseDTO> {
@@ -348,6 +415,8 @@ export function rescanProfile(
 export function createMonitor(body: {
   url: string;
   label?: string;
+  schedule?: MonitorCadence;
+  opportunityId?: string;
 }): Promise<{ monitor: MonitorDTO; monitors: MonitorDTO[] }> {
   return apiRequest<{ monitor: MonitorDTO; monitors: MonitorDTO[] }>('/api/settings/monitors', {
     method: 'POST',

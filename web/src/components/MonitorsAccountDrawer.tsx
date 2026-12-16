@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from 'react';
-import type {
-  AccountSummaryDTO,
-  BuilderProfileDTO,
-  MonitorDTO,
-  UsageDTO,
+import {
+  MONITOR_CADENCES,
+  type AccountSummaryDTO,
+  type BuilderProfileDTO,
+  type MonitorCadence,
+  type MonitorDTO,
+  type UsageDTO,
 } from '../../../shared/types';
 import {
   Add,
@@ -29,6 +31,7 @@ import {
 } from '@/components/quartz/ui/dialog';
 import { Input } from '@/components/quartz/ui/input';
 import { Progress } from '@/components/quartz/ui/progress';
+import { NativeSelect, NativeSelectOption } from '@/components/quartz/ui/select';
 import { Switch } from '@/components/quartz/ui/switch';
 import {
   ApiClientError,
@@ -37,8 +40,13 @@ import {
   SOURCE_KIND_LABELS,
   updateMonitor,
 } from '../lib/api';
-import { formatRelativeTime, isSafeExternalHttpsUrl } from '../lib/format';
+import {
+  formatRelativeTime,
+  isSafeExternalHttpsUrl,
+  MONITOR_CADENCE_LABELS,
+} from '../lib/format';
 import { ContextDevLogo } from './ContextDevLogo';
+import { UpgradeContextCard } from './UpgradeContextCard';
 
 export interface MonitorsAccountDrawerProps {
   open: boolean;
@@ -51,6 +59,7 @@ export interface MonitorsAccountDrawerProps {
   scanning: boolean;
   onMonitorsChange: (next: MonitorDTO[]) => void;
   onRescanAll: () => void;
+  onRefreshBalance?: () => void;
   onDisconnect: () => Promise<void>;
 }
 
@@ -65,18 +74,22 @@ export function MonitorsAccountDrawer({
   scanning,
   onMonitorsChange,
   onRescanAll,
+  onRefreshBalance,
   onDisconnect,
 }: MonitorsAccountDrawerProps) {
   const [monitorUrl, setMonitorUrl] = useState('');
   const [monitorLabel, setMonitorLabel] = useState('');
+  const [monitorSchedule, setMonitorSchedule] = useState<MonitorCadence>('every_3_days');
   const [addingMonitor, setAddingMonitor] = useState(false);
   const [monitorError, setMonitorError] = useState<string | null>(null);
+  const [hitMonitorLimit, setHitMonitorLimit] = useState(false);
   const [pendingMonitorId, setPendingMonitorId] = useState<string | null>(null);
   const [confirmDisconnectOpen, setConfirmDisconnectOpen] = useState(false);
 
   const handleAddMonitor = async (event: FormEvent) => {
     event.preventDefault();
     setMonitorError(null);
+    setHitMonitorLimit(false);
     const trimmedUrl = monitorUrl.trim();
     if (!trimmedUrl) {
       setMonitorError('Enter a public https:// program or grants page URL to watch.');
@@ -87,13 +100,18 @@ export function MonitorsAccountDrawer({
       const res = await createMonitor({
         url: trimmedUrl,
         label: monitorLabel.trim() || undefined,
+        schedule: monitorSchedule,
       });
       onMonitorsChange(res.monitors);
       setMonitorUrl('');
       setMonitorLabel('');
     } catch (err) {
       if (err instanceof ApiClientError) {
-        setMonitorError(err.message);
+        if (err.status === 409 || err.code === 'MONITOR_LIMIT_REACHED') {
+          setHitMonitorLimit(true);
+        } else {
+          setMonitorError(err.message);
+        }
       } else {
         setMonitorError('Could not add that monitor URL. Use a public https:// page.');
       }
@@ -119,6 +137,7 @@ export function MonitorsAccountDrawer({
 
   const handleDeleteMonitor = async (monitor: MonitorDTO) => {
     setMonitorError(null);
+    setHitMonitorLimit(false);
     setPendingMonitorId(monitor.id);
     try {
       const res = await deleteMonitor(monitor.id);
@@ -133,6 +152,7 @@ export function MonitorsAccountDrawer({
   };
 
   const sources = profile?.sources ?? [];
+  const atMonitorLimit = monitors.length >= maxMonitors || hitMonitorLimit;
 
   return (
     <>
@@ -144,7 +164,7 @@ export function MonitorsAccountDrawer({
           <DialogHeader>
             <DialogTitle>Monitors &amp; Account</DialogTitle>
             <DialogDescription>
-              Manage connected profile links, daily Context.dev discovery monitors, and credit usage.
+              Manage connected profile links, Context.dev discovery monitors, and credit usage.
             </DialogDescription>
           </DialogHeader>
 
@@ -199,20 +219,38 @@ export function MonitorsAccountDrawer({
               )}
             </section>
 
-            {/* 2. Daily Discovery Monitors */}
+            {/* 2. Discovery & Portal Monitors */}
             <section className="space-y-3 border-t border-hair pt-5">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="type-label text-text-1">Daily discovery monitors</h3>
-                <span className="type-label-sm text-text-3 data">
-                  {monitors.length}/{maxMonitors}
+                <h3 className="type-label text-text-1">Context.dev monitors</h3>
+                <span className="type-label-sm text-text-2 data" data-testid="monitors-meter-count">
+                  {monitors.length} / {maxMonitors} monitors
                 </span>
               </div>
+
+              <Progress
+                mode="meter"
+                value={monitors.length}
+                max={Math.max(1, maxMonitors)}
+                warnAt={0.85}
+                aria-label={`${monitors.length} of ${maxMonitors} monitors used`}
+              />
 
               {monitorError && (
                 <Alert status="fail" size="sm" data-testid="monitor-error-alert">
                   <AlertTitle>Monitor error</AlertTitle>
                   <AlertDescription>{monitorError}</AlertDescription>
                 </Alert>
+              )}
+
+              {atMonitorLimit && (
+                <UpgradeContextCard
+                  reason="monitor_limit"
+                  usage={usage}
+                  activeMonitors={monitors.length}
+                  maxMonitors={maxMonitors}
+                  onRefreshBalance={onRefreshBalance}
+                />
               )}
 
               <div className="divide-y divide-hair border-y border-hair">
@@ -223,8 +261,13 @@ export function MonitorsAccountDrawer({
                     data-testid={`monitor-row-${monitor.id}`}
                   >
                     <div className="min-w-0">
-                      <div className="type-label text-text-1 truncate">{monitor.label}</div>
-                      <div className="type-body-sm text-text-3 truncate">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="type-label text-text-1 truncate">{monitor.label}</span>
+                        <Badge variant="outline" size="sm">
+                          {MONITOR_CADENCE_LABELS[monitor.schedule] ?? monitor.schedule}
+                        </Badge>
+                      </div>
+                      <div className="type-body-sm text-text-3 truncate mt-0.5">
                         {monitor.target}
                         {monitor.lastRunAt ? ` (${formatRelativeTime(monitor.lastRunAt)})` : ''}
                       </div>
@@ -281,8 +324,8 @@ export function MonitorsAccountDrawer({
                     placeholder="https://grants.example.org/open-calls"
                     aria-invalid={Boolean(monitorError) || undefined}
                   />
-                  <div className="flex items-center gap-2">
-                    <div className="flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex-1 min-w-32">
                       <label htmlFor="custom-monitor-label" className="sr-only">
                         Optional monitor label
                       </label>
@@ -294,6 +337,20 @@ export function MonitorsAccountDrawer({
                         placeholder="Label (optional)"
                       />
                     </div>
+                    <NativeSelect
+                      id="custom-monitor-schedule"
+                      data-testid="monitor-cadence-select"
+                      size="sm"
+                      aria-label="Monitor check cadence"
+                      value={monitorSchedule}
+                      onChange={(e) => setMonitorSchedule(e.target.value as MonitorCadence)}
+                    >
+                      {MONITOR_CADENCES.map((cadence) => (
+                        <NativeSelectOption key={cadence} value={cadence}>
+                          {MONITOR_CADENCE_LABELS[cadence]}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
                     <Button
                       type="submit"
                       variant="secondary"
@@ -388,8 +445,8 @@ export function MonitorsAccountDrawer({
           <DialogHeader>
             <DialogTitle>Disconnect Context.dev?</DialogTitle>
             <DialogDescription>
-              This signs you out of Sidequest and pauses daily Context.dev discovery monitors. You
-              can reconnect anytime.
+              This signs you out of Sidequest and pauses Context.dev discovery monitors. You can
+              reconnect anytime.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter defaultAction="dismiss">

@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  FAST_PREP_CREDIT_COST,
+  LOW_CREDIT_WARNING_THRESHOLD,
+  MAX_MONITORS,
   SCAN_STEP_LABELS,
+  ULTRA_PREP_CREDIT_COST,
   type ApplicationStatus,
+  type BatchPrepResponseDTO,
   type DeadlineBucketKey,
   type MonitorDTO,
   type OpportunityCardDTO,
   type OpportunityCategory,
+  type PrepBriefMode,
   type WorkspaceChatFilterDTO,
   type WorkspaceGraphNodeDTO,
   type WorkspaceScanEventDTO,
@@ -23,29 +29,54 @@ import {
   OpportunityGrid,
   type ActiveFilterBadge,
 } from '../components/OpportunityGrid';
+import { ReadinessAuditCard } from '../components/ReadinessAuditCard';
 import { ReconnectBanner } from '../components/ReconnectBanner';
 import { SavedAppliedDrawer } from '../components/SavedAppliedDrawer';
 import {
   ScanReasoningTrace,
   type TraceLogLine,
 } from '../components/ScanReasoningTrace';
+import { ShareCardModal } from '../components/ShareCardModal';
+import { UpgradeContextCard } from '../components/UpgradeContextCard';
 import { WorkspacePromptBar } from '../components/WorkspacePromptBar';
 import { WorkspaceThread } from '../components/WorkspaceThread';
 import { WorkspaceTopbar } from '../components/WorkspaceTopbar';
 import { useSession } from '../context/SessionContext';
 import {
   ApiClientError,
+  batchPrepOpportunities,
   detectSourceKindFromUrl,
+  fetchMe,
   fetchWorkspaceState,
+  prepOpportunity,
   sendWorkspaceChat,
   SOURCE_KIND_LABELS,
   streamWorkspaceScan,
   updateOpportunity,
+  uploadWorkspaceResume,
+  watchOpportunity,
 } from '../lib/api';
 import { CATEGORY_LABELS, formatCompactUsd } from '../lib/format';
 
 const DETECT_URL_RE =
   /(?:https?:\/\/[^\s]+|\b(?:www\.)?(?:github\.com|x\.com|twitter\.com|linkedin\.com)\/[^\s]+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:dev|io|ai|app|co|me|so|xyz|org|com|net)\/[^\s]*)/i;
+
+const FOCUS_REFRESH_DEBOUNCE_MS = 5_000;
+
+function normalizeUrlForMatch(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    const pathname = parsed.pathname.replace(/\/+$/, '') || '/';
+    return `${parsed.origin.toLowerCase()}${pathname}`;
+  } catch {
+    return rawUrl.trim().toLowerCase().replace(/\/+$/, '');
+  }
+}
+
+interface UpgradeNoticeState {
+  reason: 'low_credits' | 'usage_exceeded' | 'monitor_limit';
+  requiredCredits?: number;
+}
 
 export function WorkspacePage() {
   const { authenticated, loading: sessionLoading, setUsage, disconnect, markNeedsReconnect } =
@@ -66,9 +97,24 @@ export function WorkspacePage() {
   const scanAbortRef = useRef<AbortController | null>(null);
   const autoScanStartedRef = useRef(false);
 
-  // Drawers
+  // Drawers & Modals
   const [savedDrawerOpen, setSavedDrawerOpen] = useState(false);
   const [monitorsDrawerOpen, setMonitorsDrawerOpen] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+
+  // Resume upload state
+  const [uploadingResume, setUploadingResume] = useState(false);
+  const [resumeError, setResumeError] = useState<string | null>(null);
+  const resumeFileInputRef = useRef<HTMLInputElement>(null);
+
+  // Portal watching, batch prep, Ultra upgrade, and ethical upgrade card state
+  const [watchingOppId, setWatchingOppId] = useState<string | null>(null);
+  const [watchedOppIds, setWatchedOppIds] = useState<Set<string>>(() => new Set());
+  const [batchPrepping, setBatchPrepping] = useState(false);
+  const [upgradingPrepId, setUpgradingPrepId] = useState<string | null>(null);
+  const [upgradeNotice, setUpgradeNotice] = useState<UpgradeNoticeState | null>(null);
+  const [lowCreditCardDismissed, setLowCreditCardDismissed] = useState(false);
+  const lastFocusRefreshRef = useRef<number>(0);
 
   // Cross-filter state
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -81,6 +127,7 @@ export function WorkspacePage() {
   const [sendingChat, setSendingChat] = useState(false);
   const [scanningLinkLabel, setScanningLinkLabel] = useState<string | null>(null);
   const [confirmingPrepId, setConfirmingPrepId] = useState<string | null>(null);
+  const [confirmingPrepMode, setConfirmingPrepMode] = useState<PrepBriefMode | null>(null);
   const [dismissedConfirmIds, setDismissedConfirmIds] = useState<Set<string>>(() => new Set());
   const [liveMessageIds, setLiveMessageIds] = useState<Set<string>>(() => new Set());
   const threadEndRef = useRef<HTMLDivElement>(null);
@@ -121,6 +168,56 @@ export function WorkspacePage() {
     },
     [applyWorkspaceState, navigate]
   );
+
+  // Refresh credit balance when returning from Context.dev Billing (debounced 5s)
+  const refreshCreditBalance = useCallback(
+    async (force = false) => {
+      if (!authenticated) return;
+      const now = Date.now();
+      if (!force && now - lastFocusRefreshRef.current < FOCUS_REFRESH_DEBOUNCE_MS) {
+        return;
+      }
+      lastFocusRefreshRef.current = now;
+      try {
+        const me = await fetchMe();
+        if (me.usage) {
+          setUsage(me.usage);
+          setState((prev) => (prev ? { ...prev, usage: me.usage } : prev));
+          if (me.usage.creditsRemaining >= LOW_CREDIT_WARNING_THRESHOLD) {
+            setUpgradeNotice((prev) =>
+              prev && prev.reason !== 'monitor_limit' ? null : prev
+            );
+          }
+          if (force) {
+            toast.success(
+              `Balance refreshed: ${me.usage.creditsRemaining.toLocaleString('en-US')} credits remaining`
+            );
+          }
+        }
+      } catch {
+        // Silent background focus refresh
+      }
+    },
+    [authenticated, setUsage]
+  );
+
+  useEffect(() => {
+    if (!authenticated) return;
+    const handleFocus = () => {
+      void refreshCreditBalance(false);
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshCreditBalance(false);
+      }
+    };
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [authenticated, refreshCreditBalance]);
 
   const runLiveScanStream = useCallback(
     async (options: {
@@ -257,7 +354,6 @@ export function WorkspacePage() {
           signal: controller.signal,
           onEvent: handleEvent,
         });
-        // Sync full workspace state (counts, monitors, suggestedPrompts) after stream closes
         await loadWorkspace(true);
       } catch (err) {
         if (controller.signal.aborted) return;
@@ -441,6 +537,122 @@ export function WorkspacePage() {
     setChatFilter(null);
   };
 
+  // Watched portal URLs derived from active Context.dev monitors
+  const watchedTargets = useMemo(() => {
+    const set = new Set<string>();
+    for (const m of state?.monitors ?? []) {
+      if (m.target) set.add(normalizeUrlForMatch(m.target));
+    }
+    return set;
+  }, [state?.monitors]);
+
+  const isOpportunityWatched = useCallback(
+    (opp: OpportunityCardDTO) => {
+      if (watchedOppIds.has(opp.id)) return true;
+      return watchedTargets.has(normalizeUrlForMatch(opp.officialUrl));
+    },
+    [watchedOppIds, watchedTargets]
+  );
+
+  // 1-credit PDF/DOCX resume upload
+  const handleUploadResume = async (payload: {
+    fileName: string;
+    contentBase64: string;
+    extension: 'pdf' | 'docx';
+  }) => {
+    setUploadingResume(true);
+    setResumeError(null);
+    try {
+      const res = await uploadWorkspaceResume(payload);
+      applyWorkspaceState(res.workspace, true);
+      if (res.usage) {
+        setUsage(res.usage);
+      }
+      toast.success(
+        `Resume audited (${res.readinessAudit.readinessScore}/100 Readiness Score, 1 credit)`
+      );
+    } catch (err) {
+      if (err instanceof ApiClientError && (err.status === 402 || err.code === 'USAGE_EXCEEDED')) {
+        setUpgradeNotice({ reason: 'usage_exceeded', requiredCredits: 1 });
+        setLowCreditCardDismissed(false);
+        return;
+      }
+      const message =
+        err instanceof ApiClientError
+          ? err.message
+          : 'Could not parse that resume file. Upload a valid PDF or DOCX.';
+      setResumeError(message);
+    } finally {
+      setUploadingResume(false);
+    }
+  };
+
+  // 1-click Watch this portal
+  const handleWatchOpportunity = async (opp: OpportunityCardDTO) => {
+    if (watchingOppId) return;
+    setWatchingOppId(opp.id);
+    try {
+      const res = await watchOpportunity(opp.id, { schedule: 'weekly' });
+      setState((prev) => (prev ? { ...prev, monitors: res.monitors } : prev));
+      setWatchedOppIds((prev) => new Set(prev).add(opp.id));
+      toast.success(
+        res.alreadyWatching
+          ? `Already watching ${opp.title}`
+          : `Watching ${opp.title} weekly (1 cr/run)`
+      );
+    } catch (err) {
+      if (
+        err instanceof ApiClientError &&
+        (err.status === 409 || err.code === 'MONITOR_LIMIT_REACHED')
+      ) {
+        setUpgradeNotice({ reason: 'monitor_limit' });
+        setLowCreditCardDismissed(false);
+      } else {
+        toast.fail(err instanceof ApiClientError ? err.message : 'Could not watch this portal.');
+      }
+    } finally {
+      setWatchingOppId(null);
+    }
+  };
+
+  // Batch Fast Prep for Top 3
+  const handleBatchPrepTop3 = async (
+    opportunityIds: string[]
+  ): Promise<BatchPrepResponseDTO | null> => {
+    setBatchPrepping(true);
+    try {
+      const res = await batchPrepOpportunities({ opportunityIds, mode: 'fast' });
+      if (res.usage) {
+        setUsage(res.usage);
+      }
+      const hadShortfall = res.results.some((r) => r.status === 'insufficient_credits');
+      if (hadShortfall) {
+        setUpgradeNotice({ reason: 'usage_exceeded', requiredCredits: FAST_PREP_CREDIT_COST });
+        setLowCreditCardDismissed(false);
+      }
+      await loadWorkspace(false);
+      toast.success(
+        `Batch Fast Prep finished (${res.totalCreditsSpent} credits spent)`
+      );
+      return res;
+    } catch (err) {
+      if (err instanceof ApiClientError && (err.status === 402 || err.code === 'USAGE_EXCEEDED')) {
+        setUpgradeNotice({
+          reason: 'usage_exceeded',
+          requiredCredits: opportunityIds.length * FAST_PREP_CREDIT_COST,
+        });
+        setLowCreditCardDismissed(false);
+      } else {
+        toast.fail(
+          err instanceof ApiClientError ? err.message : 'Batch Fast Prep could not be completed.'
+        );
+      }
+      return null;
+    } finally {
+      setBatchPrepping(false);
+    }
+  };
+
   // Opportunity mutations
   const mutateOpp = async (
     opp: OpportunityCardDTO,
@@ -511,7 +723,7 @@ export function WorkspacePage() {
   // Conversational chat submit
   const handleSendChat = async (
     message: string,
-    extra?: { opportunityId?: string; confirmPaidAction?: boolean }
+    extra?: { opportunityId?: string; confirmPaidAction?: boolean; mode?: PrepBriefMode }
   ) => {
     setSendingChat(true);
     const urlMatch = DETECT_URL_RE.exec(message);
@@ -525,6 +737,7 @@ export function WorkspacePage() {
         message,
         opportunityId: extra?.opportunityId,
         confirmPaidAction: Boolean(extra?.confirmPaidAction),
+        ...(extra?.mode ? { mode: extra.mode } : {}),
       });
 
       setLiveMessageIds((prev) => new Set(prev).add(response.assistantMessage.id));
@@ -567,9 +780,18 @@ export function WorkspacePage() {
         threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
       });
     } catch (err) {
-      toast.fail(
-        err instanceof ApiClientError ? err.message : 'Could not complete that request.'
-      );
+      if (err instanceof ApiClientError && (err.status === 402 || err.code === 'USAGE_EXCEEDED')) {
+        setUpgradeNotice({
+          reason: 'usage_exceeded',
+          requiredCredits:
+            extra?.mode === 'ultra' ? ULTRA_PREP_CREDIT_COST : FAST_PREP_CREDIT_COST,
+        });
+        setLowCreditCardDismissed(false);
+      } else {
+        toast.fail(
+          err instanceof ApiClientError ? err.message : 'Could not complete that request.'
+        );
+      }
     } finally {
       setSendingChat(false);
       setScanningLinkLabel(null);
@@ -580,23 +802,79 @@ export function WorkspacePage() {
     void handleSendChat(`Prep my application for ${opp.title}`, {
       opportunityId: opp.id,
       confirmPaidAction: false,
+      mode: 'fast',
     });
   };
 
   const handleConfirmDeepPrep = async (
     messageId: string,
     opportunityId: string,
-    opportunityTitle: string
+    opportunityTitle: string,
+    mode: PrepBriefMode
   ) => {
     setConfirmingPrepId(opportunityId);
+    setConfirmingPrepMode(mode);
+    const label = mode === 'ultra' ? 'Ultra Deep Research Brief' : 'Fast Prep Brief';
     try {
-      await handleSendChat(`Confirm Deep Prep Brief for ${opportunityTitle}`, {
+      await handleSendChat(`Confirm ${label} for ${opportunityTitle}`, {
         opportunityId,
         confirmPaidAction: true,
+        mode,
       });
       setDismissedConfirmIds((prev) => new Set(prev).add(messageId));
     } finally {
       setConfirmingPrepId(null);
+      setConfirmingPrepMode(null);
+    }
+  };
+
+  // Upgrade an existing in-thread Fast Prep Brief to Ultra Deep Research (100 cr) in place
+  const handleUpgradeBriefToUltra = async (opportunityId: string) => {
+    if (upgradingPrepId) return;
+    setUpgradingPrepId(opportunityId);
+    try {
+      const res = await prepOpportunity(opportunityId, { mode: 'ultra', regenerate: true });
+      setUsage(res.usage);
+      setState((prev) => {
+        if (!prev) return prev;
+        const updatedMessages = prev.messages.map((msg) => {
+          if (msg.kind === 'prep_brief' && msg.payload?.opportunityId === opportunityId) {
+            return {
+              ...msg,
+              text: `Upgraded to an Ultra Deep Research Brief (${ULTRA_PREP_CREDIT_COST} credits spent). Saved permanently in your workspace.`,
+              creditsSpent: res.cached ? 0 : ULTRA_PREP_CREDIT_COST,
+              payload: {
+                ...msg.payload,
+                cached: res.cached,
+                prepBrief: res.prepBrief,
+              },
+            };
+          }
+          return msg;
+        });
+        return {
+          ...prev,
+          usage: res.usage,
+          opportunities: prev.opportunities.map((o) =>
+            o.id === opportunityId ? { ...o, hasPrepBrief: true } : o
+          ),
+          messages: updatedMessages,
+        };
+      });
+      toast.success('Upgraded to Ultra Deep Research Brief');
+    } catch (err) {
+      if (err instanceof ApiClientError && (err.status === 402 || err.code === 'USAGE_EXCEEDED')) {
+        setUpgradeNotice({ reason: 'usage_exceeded', requiredCredits: ULTRA_PREP_CREDIT_COST });
+        setLowCreditCardDismissed(false);
+      } else {
+        toast.fail(
+          err instanceof ApiClientError
+            ? err.message
+            : 'Could not upgrade brief to Ultra Deep Research.'
+        );
+      }
+    } finally {
+      setUpgradingPrepId(null);
     }
   };
 
@@ -650,6 +928,11 @@ export function WorkspacePage() {
   }, [state, selectedNodeId]);
 
   const hasContent = Boolean(state && (state.profile || state.opportunities.length > 0));
+  const isLowCredits = Boolean(
+    state?.usage && state.usage.creditsRemaining < LOW_CREDIT_WARNING_THRESHOLD
+  );
+  const activeUpgradeCard: UpgradeNoticeState | null =
+    upgradeNotice ?? (isLowCredits && !lowCreditCardDismissed ? { reason: 'low_credits' } : null);
 
   return (
     <div className="min-h-dvh bg-page text-text-1 flex flex-col">
@@ -658,6 +941,8 @@ export function WorkspacePage() {
         usage={state?.usage ?? null}
         savedCount={state?.counts.saved ?? 0}
         appliedCount={state?.counts.applied ?? 0}
+        canShare={Boolean(state && state.opportunities.length > 0)}
+        onOpenShareCard={() => setShareModalOpen(true)}
         onOpenSaved={() => setSavedDrawerOpen(true)}
         onOpenMonitors={() => setMonitorsDrawerOpen(true)}
       />
@@ -671,6 +956,26 @@ export function WorkspacePage() {
               <AlertTitle>Workspace error</AlertTitle>
               <AlertDescription>{pageError}</AlertDescription>
             </Alert>
+          )}
+
+          {/* Ethical, contextual UpgradeContextCard on low credits, 402, or 409 monitor limit */}
+          {activeUpgradeCard && (
+            <UpgradeContextCard
+              reason={activeUpgradeCard.reason}
+              usage={state?.usage ?? null}
+              activeMonitors={state?.monitors.length ?? 0}
+              maxMonitors={state?.maxMonitors ?? MAX_MONITORS}
+              requiredCredits={activeUpgradeCard.requiredCredits}
+              onRefreshBalance={() => {
+                void refreshCreditBalance(true);
+              }}
+              onDismiss={() => {
+                setUpgradeNotice(null);
+                if (activeUpgradeCard.reason === 'low_credits') {
+                  setLowCreditCardDismissed(true);
+                }
+              }}
+            />
           )}
 
           {loading ? (
@@ -710,7 +1015,7 @@ export function WorkspacePage() {
                   <p className="type-body text-text-2 max-w-2xl">
                     Drop a public GitHub, X, LinkedIn, portfolio, or startup URL into the bar
                     below. Sidequest will extract your ventures and stack via Context.dev and map
-                    verified open grants, credits, and fellowships.
+                    verified open grants, credits, compute perks, travel grants, and fellowships.
                   </p>
                   <ChipGroup>
                     <ChipButton
@@ -744,14 +1049,30 @@ export function WorkspacePage() {
                 </section>
               )}
 
-              {/* 2. Builder & Startups Identity Strip */}
+              {/* 2. Builder & Startups Identity Strip + 1-Credit PDF/DOCX Resume Upload */}
               {state?.profile && (
                 <BuilderIdentityStrip
                   profile={state.profile}
+                  resumeSummary={state.resumeSummary}
+                  uploadingResume={uploadingResume}
+                  resumeError={resumeError}
+                  fileInputRef={resumeFileInputRef}
                   generationKey={generationKey}
                   selectedNodeId={selectedNodeId}
                   onSelectSourceFilter={handleSelectSourceFilter}
                   onSelectStartupFilter={handleSelectStartupFilter}
+                  onUploadResume={handleUploadResume}
+                  onClearResumeError={() => setResumeError(null)}
+                />
+              )}
+
+              {/* 2b. 0-Credit Application Readiness Audit & Reusable Proof-Point Bank */}
+              {state?.readinessAudit && hasContent && (
+                <ReadinessAuditCard
+                  readinessAudit={state.readinessAudit}
+                  resumeSummary={state.resumeSummary}
+                  uploadingResume={uploadingResume}
+                  onTriggerResumeUpload={() => resumeFileInputRef.current?.click()}
                 />
               )}
 
@@ -775,6 +1096,9 @@ export function WorkspacePage() {
                   generationKey={generationKey}
                   selectedNodeId={selectedNodeId}
                   chatHighlightedNodeIds={chatFilter?.highlightedNodeIds ?? []}
+                  isWatched={isOpportunityWatched}
+                  watchingOppId={watchingOppId}
+                  onWatchOpportunity={handleWatchOpportunity}
                   onSelectNode={handleSelectNode}
                   onToggleSave={handleToggleSave}
                   onToggleApplied={handleToggleApplied}
@@ -782,7 +1106,7 @@ export function WorkspacePage() {
                 />
               )}
 
-              {/* 5. Editorial Opportunity Grid */}
+              {/* 5. Editorial Opportunity Grid with Prep Top 3 Batch Prep & 1-Click Watch Portal */}
               {state && state.opportunities.length > 0 && (
                 <OpportunityGrid
                   opportunities={filteredOpportunities}
@@ -793,6 +1117,11 @@ export function WorkspacePage() {
                   activeFilters={activeFilters}
                   onClearAllFilters={clearAllFilters}
                   selectedOpportunityId={selectedOpportunityId}
+                  isWatched={isOpportunityWatched}
+                  watchingOppId={watchingOppId}
+                  onWatchOpportunity={handleWatchOpportunity}
+                  batchPrepping={batchPrepping}
+                  onBatchPrepTop3={handleBatchPrepTop3}
                   onSelectOpportunity={(opp) => handleSelectOpportunityById(opp.id)}
                   onToggleSave={handleToggleSave}
                   onToggleApplied={handleToggleApplied}
@@ -801,7 +1130,7 @@ export function WorkspacePage() {
                 />
               )}
 
-              {/* 6. In-Thread Conversational Stream & Deep Prep Briefs */}
+              {/* 6. In-Thread Conversational Stream & Fast/Ultra Prep Briefs */}
               {state && (
                 <WorkspaceThread
                   messages={state.messages}
@@ -809,10 +1138,16 @@ export function WorkspacePage() {
                   sendingChat={sendingChat}
                   scanningLinkLabel={scanningLinkLabel}
                   confirmingPrepId={confirmingPrepId}
+                  confirmingPrepMode={confirmingPrepMode}
+                  upgradingPrepId={upgradingPrepId}
                   dismissedConfirmIds={dismissedConfirmIds}
-                  upgradeUrl={state.usage?.upgradeUrl}
+                  usage={state.usage}
                   onConfirmDeepPrep={handleConfirmDeepPrep}
+                  onUpgradeBriefToUltra={handleUpgradeBriefToUltra}
                   onCancelDeepPrep={handleCancelDeepPrep}
+                  onRefreshBalance={() => {
+                    void refreshCreditBalance(true);
+                  }}
                 />
               )}
 
@@ -836,7 +1171,7 @@ export function WorkspacePage() {
         onSend={(msg) => handleSendChat(msg)}
       />
 
-      {/* Slide-Over Drawers */}
+      {/* Slide-Over Drawers & Share Card Modal */}
       <SavedAppliedDrawer
         open={savedDrawerOpen}
         onOpenChange={setSavedDrawerOpen}
@@ -853,15 +1188,26 @@ export function WorkspacePage() {
         account={state?.account ?? null}
         profile={state?.profile ?? null}
         monitors={state?.monitors ?? []}
-        maxMonitors={state?.maxMonitors ?? 6}
+        maxMonitors={state?.maxMonitors ?? MAX_MONITORS}
         usage={state?.usage ?? null}
         scanning={scanning}
         onMonitorsChange={handleMonitorsChange}
         onRescanAll={() => {
           void runLiveScanStream({ method: 'POST', mode: 'rescan' });
         }}
+        onRefreshBalance={() => {
+          void refreshCreditBalance(true);
+        }}
         onDisconnect={handleDisconnect}
       />
+
+      {state?.shareCard && (
+        <ShareCardModal
+          open={shareModalOpen}
+          onOpenChange={setShareModalOpen}
+          shareCard={state.shareCard}
+        />
+      )}
     </div>
   );
 }

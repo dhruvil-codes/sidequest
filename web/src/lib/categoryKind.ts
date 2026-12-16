@@ -7,4 +7,6 @@ export const CATEGORY_KIND: Record<OpportunityCategory, Kind> = {
   hackathon: 'deploy',
   fellowship: 'key',
   bounty: 'model',
+  dev_perks: 'agent',
+  travel_grant: 'key',
 };

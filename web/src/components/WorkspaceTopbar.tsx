@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Bookmark, Icon, Settings } from '@/components/quartz/icon';
+import { Bookmark, Icon, Launch, Settings } from '@/components/quartz/icon';
 import { Button } from '@/components/quartz/ui/button';
 import type { BuilderProfileDTO, UsageDTO } from '../../../shared/types';
 import { BrandMark } from './BrandMark';
@@ -10,6 +10,8 @@ export interface WorkspaceTopbarProps {
   usage: UsageDTO | null;
   savedCount: number;
   appliedCount: number;
+  canShare?: boolean;
+  onOpenShareCard?: () => void;
   onOpenSaved: () => void;
   onOpenMonitors: () => void;
 }
@@ -19,6 +21,8 @@ export function WorkspaceTopbar({
   usage,
   savedCount,
   appliedCount,
+  canShare = false,
+  onOpenShareCard,
   onOpenSaved,
   onOpenMonitors,
 }: WorkspaceTopbarProps) {
@@ -45,6 +49,20 @@ export function WorkspaceTopbar({
 
         <div className="flex items-center gap-2">
           <CreditPill usage={usage} onClick={onOpenMonitors} />
+
+          {onOpenShareCard && (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={!canShare}
+              onClick={onOpenShareCard}
+              data-testid="open-share-card"
+            >
+              <Icon icon={Launch} size={12} />
+              <span className="hidden sm:inline">Share card</span>
+              <span className="sm:hidden">Share</span>
+            </Button>
+          )}
 
           <Button
             variant="secondary"
